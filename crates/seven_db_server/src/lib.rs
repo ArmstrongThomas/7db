@@ -1,7 +1,10 @@
 pub mod api;
 pub mod db;
+pub mod importer;
 pub mod previews;
+pub mod stalwart;
 pub mod web_ui;
+pub mod websites;
 
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{delete, get, patch, post, put};
@@ -17,6 +20,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/", get(web_ui::index_page))
         .route("/dashboard", get(web_ui::index_page))
         .route("/dashboard.php", get(web_ui::index_page))
+        .route("/websites", get(web_ui::index_page))
+        .route("/websites.php", get(web_ui::index_page))
+        .route("/markdown", get(web_ui::index_page))
+        .route("/mail_accounts", get(web_ui::index_page))
         .route("/admin", get(web_ui::index_page))
         // Device / Client API (100% compatible with 7DataBin & puush clients)
         .route("/api/auth", post(api::api_auth))
@@ -26,6 +33,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/del", post(api::api_delete))
         // Web Dashboard JSON API
         .route("/web/me", get(api::web_me))
+        .route("/web/prefs", put(api::web_save_prefs))
         .route("/web/login", post(api::web_login))
         .route("/web/register", post(api::web_register))
         .route("/web/logout", post(api::web_logout))
@@ -35,13 +43,28 @@ pub fn build_router(state: AppState) -> Router {
         .route("/web/files/{id}/delete", post(api::web_delete_file))
         .route("/web/files/{id}/restore", post(api::web_restore_file))
         .route("/web/files/{id}", delete(api::web_purge_file))
+        // Markdown Creator & Editor API
+        .route("/web/markdown", post(api::web_create_markdown))
+        .route("/web/markdown/{id}", get(api::web_get_markdown).put(api::web_update_markdown))
+        // Hosted Websites API
+        .route("/web/websites", get(api::web_list_websites).post(api::web_publish_website))
+        .route("/web/websites/{slug}/rename", post(api::web_rename_website))
+        .route("/web/websites/{slug}", delete(api::web_delete_website))
+        // Stalwart Mail Management API
+        .route("/web/mail/overview", get(api::web_mail_overview))
+        .route("/web/mail/accounts", post(api::web_mail_create))
+        .route("/web/mail/accounts/{id}", patch(api::web_mail_update).delete(api::web_mail_delete))
         // Admin Panel API
         .route("/web/admin/overview", get(api::admin_overview))
         .route("/web/admin/settings", put(api::admin_save_settings))
         .route("/web/admin/users/{id}", patch(api::admin_update_user))
-        // Public file serving
+        .route("/web/admin/mail", get(api::admin_mail_directory))
+        .route("/web/admin/mail/assign", post(api::admin_assign_mail))
+        // Hosted website static asset serving
+        .route("/{slug}/", get(api::serve_website_root))
+        .route("/{slug}/{*asset_path}", get(api::serve_website_asset))
+        // Public file serving & bare website redirect
         .route("/{slug}", get(api::serve_public_file))
-        // Allow up to 2 GiB request bodies; exact limit is enforced dynamically from ServerSettings
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024 * 1024))
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
@@ -64,6 +87,8 @@ mod tests {
         let state = AppState {
             db,
             uploads_dir: dir.path().join("uploads"),
+            websites_dir: dir.path().join("websites"),
+            backups_dir: dir.path().join("backups"),
         };
         let router = build_router(state.clone());
         (router, state, dir)
@@ -73,7 +98,6 @@ mod tests {
     async fn full_device_api_and_admin_policy_flow() {
         let (app, state, _dir) = test_app();
 
-        // 1. Register first user via /api/register -> becomes admin
         let reg_req = Request::builder()
             .method("POST")
             .uri("/api/register")
@@ -89,11 +113,9 @@ mod tests {
         assert!(reg_body.starts_with("1,"));
         let api_key = reg_body.split(',').nth(1).unwrap().to_string();
 
-        // Verify first user is admin
         let admin = state.db.authenticate_api_key(&api_key).unwrap();
         assert_eq!(admin.role, "admin");
 
-        // 2. Auth via /api/auth
         let auth_req = Request::builder()
             .method("POST")
             .uri("/api/auth")
@@ -107,7 +129,6 @@ mod tests {
         .unwrap();
         assert_eq!(auth_body, format!("1,{api_key},LIFETIME,0"));
 
-        // 3. Upload a .png via /api/up
         let boundary = "----7DBTestBoundary";
         let mp_body = format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"k\"\r\n\r\n{api_key}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"f\"; filename=\"shot.png\"\r\nContent-Type: image/png\r\n\r\nPNGDATA\r\n--{boundary}--\r\n"
@@ -129,7 +150,6 @@ mod tests {
         assert!(up_body.starts_with("0,http://localhost:8080/"));
         assert!(up_body.ends_with(".png,-1,-1"));
 
-        // 4. Admin updates allowed_extensions to block .txt -> verify .txt upload is rejected
         let mut settings = state.db.get_settings();
         settings.allowed_extensions = vec!["png".to_string()];
         state.db.save_settings(&settings).unwrap();
@@ -137,7 +157,6 @@ mod tests {
         let blocked = state.validate_and_store_upload(&admin, "notes.txt", b"hello");
         assert!(matches!(blocked, Err((StatusCode::UNSUPPORTED_MEDIA_TYPE, _))));
 
-        // 5. History via /api/hist
         let hist_req = Request::builder()
             .method("POST")
             .uri("/api/hist")
@@ -157,55 +176,66 @@ mod tests {
         let (app, state, _dir) = test_app();
         let user = state.db.create_user("owner@example.com", "secret123").unwrap();
 
-        // 1. SWF -> Ruffle player HTML
         let (swf_rec, _) = state
             .validate_and_store_upload(&user, "game.swf", b"FWS0000")
             .unwrap();
-        let swf_req = Request::builder()
-            .uri(format!("/{}.swf", swf_rec.slug))
-            .header(header::ACCEPT, "text/html")
-            .body(Body::empty())
+        let swf_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/{}.swf", swf_rec.slug))
+                    .header(header::ACCEPT, "text/html")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
             .unwrap();
-        let swf_resp = app.clone().oneshot(swf_req).await.unwrap();
         let swf_html = String::from_utf8(
             swf_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
         )
         .unwrap();
         assert!(swf_html.contains("RufflePlayer"));
 
-        // 2. Markdown -> Formatted/Raw reader HTML
         let (md_rec, _) = state
             .validate_and_store_upload(&user, "readme.md", b"# Hello World")
             .unwrap();
-        let md_req = Request::builder()
-            .uri(format!("/{}.md", md_rec.slug))
-            .header(header::ACCEPT, "text/html")
-            .body(Body::empty())
+        let md_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/{}.md", md_rec.slug))
+                    .header(header::ACCEPT, "text/html")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
             .unwrap();
-        let md_resp = app.clone().oneshot(md_req).await.unwrap();
         let md_html = String::from_utf8(
             md_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
         )
         .unwrap();
         assert!(md_html.contains("marked.min.js"));
 
-        // 3. 3D model (.glb) -> Three.js viewer HTML
         let (glb_rec, _) = state
             .validate_and_store_upload(&user, "cube.glb", b"glTF")
             .unwrap();
-        let glb_req = Request::builder()
-            .uri(format!("/{}.glb", glb_rec.slug))
-            .header(header::ACCEPT, "text/html")
-            .body(Body::empty())
+        let glb_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/{}.glb", glb_rec.slug))
+                    .header(header::ACCEPT, "text/html")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
             .unwrap();
-        let glb_resp = app.clone().oneshot(glb_req).await.unwrap();
         let glb_html = String::from_utf8(
             glb_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
         )
         .unwrap();
         assert!(glb_html.contains("GLTFLoader"));
 
-        // 4. ZIP manifest JSON (?manifest=1)
         let mut zip_buf = std::io::Cursor::new(Vec::new());
         {
             let mut zw = zip::ZipWriter::new(&mut zip_buf);
@@ -217,11 +247,16 @@ mod tests {
         let (zip_rec, _) = state
             .validate_and_store_upload(&user, "pack.zip", &zip_buf.into_inner())
             .unwrap();
-        let man_req = Request::builder()
-            .uri(format!("/{}.zip?manifest=1", zip_rec.slug))
-            .body(Body::empty())
+        let man_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/{}.zip?manifest=1", zip_rec.slug))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
             .unwrap();
-        let man_resp = app.clone().oneshot(man_req).await.unwrap();
         assert_eq!(man_resp.status(), StatusCode::OK);
         let man_body = String::from_utf8(
             man_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
@@ -229,16 +264,20 @@ mod tests {
         .unwrap();
         assert!(man_body.contains("hello/world.txt"));
 
-        // 5. Byte-range streaming (206 Partial Content)
         let (vid_rec, _) = state
             .validate_and_store_upload(&user, "clip.mp4", b"0123456789")
             .unwrap();
-        let range_req = Request::builder()
-            .uri(format!("/{}.mp4?raw=1", vid_rec.slug))
-            .header(header::RANGE, "bytes=2-5")
-            .body(Body::empty())
+        let range_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/{}.mp4?raw=1", vid_rec.slug))
+                    .header(header::RANGE, "bytes=2-5")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
             .unwrap();
-        let range_resp = app.clone().oneshot(range_req).await.unwrap();
         assert_eq!(range_resp.status(), StatusCode::PARTIAL_CONTENT);
         assert_eq!(
             range_resp.headers().get(header::CONTENT_RANGE).unwrap(),
@@ -246,5 +285,66 @@ mod tests {
         );
         let slice = range_resp.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(&slice[..], b"2345");
+    }
+
+    #[tokio::test]
+    async fn hosted_website_zip_extract_and_serve() {
+        let (app, state, _dir) = test_app();
+        let user = state.db.create_user("web@example.com", "secret123").unwrap();
+
+        let mut zip_buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut zw = zip::ZipWriter::new(&mut zip_buf);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("mysite/index.html", opts).unwrap();
+            std::io::Write::write_all(&mut zw, b"<h1>Hello Hosted Site</h1>").unwrap();
+            zw.start_file("mysite/style.css", opts).unwrap();
+            std::io::Write::write_all(&mut zw, b"body { color: lime; }").unwrap();
+            zw.finish().unwrap();
+        }
+
+        let target = state.website_path("demo-site");
+        let (count, bytes) =
+            websites::extract_website_zip(&zip_buf.into_inner(), &target).unwrap();
+        assert_eq!(count, 2);
+        assert!(bytes > 0);
+        state
+            .db
+            .upsert_website(user.id, "demo-site", "Demo Site", count, bytes)
+            .unwrap();
+
+        // Bare slug redirects to trailing slash
+        let redir = app
+            .clone()
+            .oneshot(Request::builder().uri("/demo-site").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(redir.status(), StatusCode::TEMPORARY_REDIRECT);
+
+        // Root serves index.html
+        let root = app
+            .clone()
+            .oneshot(Request::builder().uri("/demo-site/").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(root.status(), StatusCode::OK);
+        let body = String::from_utf8(
+            root.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(body.contains("Hello Hosted Site"));
+
+        // Sub-asset serves style.css
+        let css = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/demo-site/style.css")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(css.status(), StatusCode::OK);
     }
 }

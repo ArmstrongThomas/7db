@@ -4,13 +4,18 @@ use std::path::PathBuf;
 use axum::body::Body;
 use axum::extract::{Multipart, Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::{Form, Json};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use serde::{Deserialize, Serialize};
 
-use crate::db::{random_slug, Database, FileRecord, ServerSettings, UserRecord};
+use crate::db::{
+    random_slug, AuditEvent, Database, FileRecord, MailAccountRecord, ServerSettings, UserRecord,
+    WebsiteRecord,
+};
 use crate::previews;
+use crate::stalwart::{StalwartClient, StalwartDirectoryAccount, StalwartDomain};
+use crate::websites;
 
 pub const SESSION_COOKIE: &str = "7db_session";
 
@@ -18,6 +23,8 @@ pub const SESSION_COOKIE: &str = "7db_session";
 pub struct AppState {
     pub db: Database,
     pub uploads_dir: PathBuf,
+    pub websites_dir: PathBuf,
+    pub backups_dir: PathBuf,
 }
 
 impl AppState {
@@ -26,9 +33,18 @@ impl AppState {
         format!("{base}/{}.{}", file.slug, file.extension)
     }
 
+    pub fn website_url(&self, settings: &ServerSettings, slug: &str) -> String {
+        let base = settings.public_url.trim_end_matches('/');
+        format!("{base}/{slug}/")
+    }
+
     pub fn disk_path(&self, file: &FileRecord) -> PathBuf {
         self.uploads_dir
             .join(format!("{}.{}", file.slug, file.extension))
+    }
+
+    pub fn website_path(&self, slug: &str) -> PathBuf {
+        self.websites_dir.join(slug)
     }
 
     pub fn generate_unique_slug(&self, len: usize) -> String {
@@ -300,6 +316,8 @@ pub struct PublicSettings {
     pub registration_mode: String,
     pub max_file_size_mb: u64,
     pub allowed_extensions: Vec<String>,
+    pub mail_enabled: bool,
+    pub webmail_url: String,
 }
 
 #[derive(Serialize)]
@@ -312,6 +330,7 @@ pub struct MeResponse {
 pub async fn web_me(State(state): State<AppState>, jar: CookieJar) -> Json<MeResponse> {
     let s = state.db.get_settings();
     let user = session_user(&state, &jar);
+    let mail_enabled = s.mail_enabled();
     Json(MeResponse {
         user,
         has_users: state.db.user_count() > 0,
@@ -320,8 +339,28 @@ pub async fn web_me(State(state): State<AppState>, jar: CookieJar) -> Json<MeRes
             registration_mode: s.registration_mode,
             max_file_size_mb: s.max_file_size_mb,
             allowed_extensions: s.allowed_extensions,
+            mail_enabled,
+            webmail_url: s.stalwart_webmail_url,
         },
     })
+}
+
+#[derive(Deserialize)]
+pub struct UserPrefsRequest {
+    pub theme: String,
+    pub density: String,
+}
+
+pub async fn web_save_prefs(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(req): Json<UserPrefsRequest>,
+) -> StatusCode {
+    let Some(user) = session_user(&state, &jar) else {
+        return StatusCode::UNAUTHORIZED;
+    };
+    state.db.update_user_prefs(user.id, &req.theme, &req.density);
+    StatusCode::NO_CONTENT
 }
 
 #[derive(Deserialize)]
@@ -539,6 +578,7 @@ pub struct AdminOverviewResponse {
     pub settings: ServerSettings,
     pub stats: crate::db::ServerStats,
     pub users: Vec<crate::db::AdminUserSummary>,
+    pub audit_events: Vec<AuditEvent>,
 }
 
 pub async fn admin_overview(
@@ -550,6 +590,7 @@ pub async fn admin_overview(
         settings: state.db.get_settings(),
         stats: state.db.get_stats(),
         users: state.db.list_admin_users(),
+        audit_events: state.db.list_audit_events(50),
     }))
 }
 
@@ -558,12 +599,606 @@ pub async fn admin_save_settings(
     jar: CookieJar,
     Json(settings): Json<ServerSettings>,
 ) -> Result<Json<ServerSettings>, (StatusCode, String)> {
-    let _admin = require_admin(&state, &jar).map_err(|s| (s, "Admin required".to_string()))?;
+    let admin = require_admin(&state, &jar).map_err(|s| (s, "Admin required".to_string()))?;
     state
         .db
         .save_settings(&settings)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state
+        .db
+        .log_audit(Some(&admin.email), "admin_settings_saved", "Updated server settings");
     Ok(Json(state.db.get_settings()))
+}
+
+// ============================
+// Markdown Create & Edit API
+// ============================
+
+#[derive(Deserialize)]
+pub struct CreateMarkdownRequest {
+    pub filename: String,
+    pub content: String,
+}
+
+pub async fn web_create_markdown(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(req): Json<CreateMarkdownRequest>,
+) -> Result<Json<FileWithUrl>, (StatusCode, String)> {
+    let user = session_user(&state, &jar)
+        .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
+    if req.content.len() > 1024 * 1024 {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Markdown document exceeds 1 MiB limit".to_string(),
+        ));
+    }
+    let mut name = req.filename.trim().to_string();
+    if name.is_empty() {
+        name = "untitled.md".to_string();
+    } else if !name.to_ascii_lowercase().ends_with(".md") {
+        name.push_str(".md");
+    }
+    let (file, url) = state.validate_and_store_upload(&user, &name, req.content.as_bytes())?;
+    state.db.log_audit(
+        Some(&user.email),
+        "markdown_created",
+        &format!("{} ({})", file.original_name, file.slug),
+    );
+    Ok(Json(FileWithUrl { file, url }))
+}
+
+#[derive(Serialize)]
+pub struct MarkdownDocResponse {
+    pub id: i64,
+    pub original_name: String,
+    pub slug: String,
+    pub url: String,
+    pub content: String,
+}
+
+pub async fn web_get_markdown(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<i64>,
+) -> Result<Json<MarkdownDocResponse>, (StatusCode, String)> {
+    let user = session_user(&state, &jar)
+        .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
+    let file = state
+        .db
+        .get_file_by_id(id)
+        .ok_or((StatusCode::NOT_FOUND, "File not found".to_string()))?;
+    if file.user_id != user.id && user.role != "admin" {
+        return Err((StatusCode::FORBIDDEN, "Not authorized".to_string()));
+    }
+    if file.extension != "md" {
+        return Err((StatusCode::BAD_REQUEST, "File is not a Markdown document".to_string()));
+    }
+    let content = tokio::fs::read_to_string(state.disk_path(&file))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let settings = state.db.get_settings();
+    let url = state.file_url(&settings, &file);
+    Ok(Json(MarkdownDocResponse {
+        id: file.id,
+        original_name: file.original_name,
+        slug: file.slug,
+        url,
+        content,
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateMarkdownRequest {
+    pub content: String,
+}
+
+pub async fn web_update_markdown(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<i64>,
+    Json(req): Json<UpdateMarkdownRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let user = session_user(&state, &jar)
+        .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
+    if req.content.len() > 1024 * 1024 {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Markdown document exceeds 1 MiB limit".to_string(),
+        ));
+    }
+    let file = state
+        .db
+        .get_file_by_id(id)
+        .ok_or((StatusCode::NOT_FOUND, "File not found".to_string()))?;
+    if file.user_id != user.id && user.role != "admin" {
+        return Err((StatusCode::FORBIDDEN, "Not authorized".to_string()));
+    }
+    if file.extension != "md" {
+        return Err((StatusCode::BAD_REQUEST, "Not a Markdown file".to_string()));
+    }
+
+    let disk = state.disk_path(&file);
+    // Keep a private revision backup before overwriting
+    if let Ok(prev) = tokio::fs::read(&disk).await {
+        let _ = std::fs::create_dir_all(&state.backups_dir);
+        let ts = chrono::Utc::now().timestamp();
+        let backup = state
+            .backups_dir
+            .join(format!("{}_{}_{}.md.bak", file.id, file.slug, ts));
+        let _ = tokio::fs::write(backup, prev).await;
+    }
+
+    tokio::fs::write(&disk, req.content.as_bytes())
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state.db.update_file_size(file.id, req.content.len() as i64);
+    state
+        .db
+        .log_audit(Some(&user.email), "markdown_edited", &file.original_name);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ============================
+// Hosted Websites API
+// ============================
+
+#[derive(Serialize)]
+pub struct WebsiteWithUrl {
+    #[serde(flatten)]
+    pub site: WebsiteRecord,
+    pub url: String,
+}
+
+pub async fn web_list_websites(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<Json<Vec<WebsiteWithUrl>>, StatusCode> {
+    let user = session_user(&state, &jar).ok_or(StatusCode::UNAUTHORIZED)?;
+    let settings = state.db.get_settings();
+    let sites = state
+        .db
+        .list_user_websites(user.id)
+        .into_iter()
+        .map(|site| {
+            let url = state.website_url(&settings, &site.slug);
+            WebsiteWithUrl { site, url }
+        })
+        .collect();
+    Ok(Json(sites))
+}
+
+pub async fn web_publish_website(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    mut multipart: Multipart,
+) -> Result<Json<WebsiteWithUrl>, (StatusCode, String)> {
+    let user = session_user(&state, &jar)
+        .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
+
+    let mut requested_slug = String::new();
+    let mut title = String::new();
+    let mut zip_bytes: Option<Vec<u8>> = None;
+
+    while let Ok(Some(field)) = multipart.next_field().await {
+        let name = field.name().unwrap_or("").to_string();
+        if name == "slug" {
+            requested_slug = field.text().await.unwrap_or_default();
+        } else if name == "title" {
+            title = field.text().await.unwrap_or_default();
+        } else if name == "zip" || name == "file" {
+            zip_bytes = Some(
+                field
+                    .bytes()
+                    .await
+                    .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?
+                    .to_vec(),
+            );
+        }
+    }
+
+    let bytes = zip_bytes.ok_or((StatusCode::BAD_REQUEST, "Missing ZIP package".to_string()))?;
+    let slug = if requested_slug.trim().is_empty() {
+        format!("site-{}", random_slug(6))
+    } else {
+        websites::validate_site_slug(&requested_slug).map_err(|e| (StatusCode::BAD_REQUEST, e))?
+    };
+
+    if let Some(existing) = state.db.get_website_by_slug(&slug) {
+        if existing.user_id != user.id && user.role != "admin" {
+            return Err((
+                StatusCode::CONFLICT,
+                "That website name is already taken.".to_string(),
+            ));
+        }
+    }
+
+    let target_dir = state.website_path(&slug);
+    let (file_count, total_bytes) = tokio::task::spawn_blocking(move || {
+        websites::extract_website_zip(&bytes, &target_dir)
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+
+    let display_title = if title.trim().is_empty() {
+        slug.clone()
+    } else {
+        title.trim().to_string()
+    };
+    let site = state
+        .db
+        .upsert_website(user.id, &slug, &display_title, file_count, total_bytes)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state
+        .db
+        .log_audit(Some(&user.email), "website_published", &slug);
+    let settings = state.db.get_settings();
+    let url = state.website_url(&settings, &site.slug);
+    Ok(Json(WebsiteWithUrl { site, url }))
+}
+
+#[derive(Deserialize)]
+pub struct RenameWebsiteRequest {
+    pub new_slug: String,
+}
+
+pub async fn web_rename_website(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(old_slug): Path<String>,
+    Json(req): Json<RenameWebsiteRequest>,
+) -> Result<Json<WebsiteWithUrl>, (StatusCode, String)> {
+    let user = session_user(&state, &jar)
+        .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
+    let existing = state
+        .db
+        .get_website_by_slug(&old_slug)
+        .ok_or((StatusCode::NOT_FOUND, "Website not found".to_string()))?;
+    if existing.user_id != user.id && user.role != "admin" {
+        return Err((StatusCode::FORBIDDEN, "Not authorized".to_string()));
+    }
+    let new_slug =
+        websites::validate_site_slug(&req.new_slug).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    if state.db.get_website_by_slug(&new_slug).is_some() {
+        return Err((StatusCode::CONFLICT, "Target name already exists".to_string()));
+    }
+
+    let old_dir = state.website_path(&old_slug);
+    let new_dir = state.website_path(&new_slug);
+    if old_dir.exists() {
+        std::fs::rename(&old_dir, &new_dir)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    }
+    state
+        .db
+        .rename_website(&old_slug, &new_slug)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state.db.log_audit(
+        Some(&user.email),
+        "website_renamed",
+        &format!("{old_slug} -> {new_slug}"),
+    );
+
+    let site = state
+        .db
+        .get_website_by_slug(&new_slug)
+        .ok_or((StatusCode::INTERNAL_SERVER_ERROR, "Rename failed".to_string()))?;
+    let settings = state.db.get_settings();
+    let url = state.website_url(&settings, &site.slug);
+    Ok(Json(WebsiteWithUrl { site, url }))
+}
+
+pub async fn web_delete_website(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(slug): Path<String>,
+) -> StatusCode {
+    let Some(user) = session_user(&state, &jar) else {
+        return StatusCode::UNAUTHORIZED;
+    };
+    if state.db.delete_website(&slug, user.id, user.role == "admin") {
+        let _ = std::fs::remove_dir_all(state.website_path(&slug));
+        state
+            .db
+            .log_audit(Some(&user.email), "website_deleted", &slug);
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::NOT_FOUND
+    }
+}
+
+pub async fn serve_website_root(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+) -> Response {
+    if state.db.get_website_by_slug(&slug).is_none() {
+        return (StatusCode::NOT_FOUND, "Website not found").into_response();
+    }
+    websites::serve_site_asset(&state.website_path(&slug), "")
+}
+
+pub async fn serve_website_asset(
+    State(state): State<AppState>,
+    Path((slug, asset_path)): Path<(String, String)>,
+) -> Response {
+    if state.db.get_website_by_slug(&slug).is_none() {
+        return (StatusCode::NOT_FOUND, "Website not found").into_response();
+    }
+    websites::serve_site_asset(&state.website_path(&slug), &asset_path)
+}
+
+// ============================
+// Stalwart Mail Management API
+// ============================
+
+#[derive(Serialize)]
+pub struct MailOverviewResponse {
+    pub enabled: bool,
+    pub webmail_url: String,
+    pub domains: Vec<StalwartDomain>,
+    pub mailboxes: Vec<MailAccountRecord>,
+}
+
+pub async fn web_mail_overview(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<Json<MailOverviewResponse>, (StatusCode, String)> {
+    let user = session_user(&state, &jar)
+        .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
+    let settings = state.db.get_settings();
+    if !settings.mail_enabled() {
+        return Ok(Json(MailOverviewResponse {
+            enabled: false,
+            webmail_url: String::new(),
+            domains: Vec::new(),
+            mailboxes: Vec::new(),
+        }));
+    }
+    let domains = match StalwartClient::from_settings(&settings) {
+        Ok(client) => client.list_domains().await.unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+    let mailboxes = state.db.list_mail_accounts_for_owner(&user.email);
+    Ok(Json(MailOverviewResponse {
+        enabled: true,
+        webmail_url: settings.stalwart_webmail_url,
+        domains,
+        mailboxes,
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct CreateMailRequest {
+    pub local_part: String,
+    pub domain: String,
+    #[serde(default)]
+    pub display_name: String,
+    pub password: String,
+}
+
+pub async fn web_mail_create(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(req): Json<CreateMailRequest>,
+) -> Result<Json<MailAccountRecord>, (StatusCode, String)> {
+    let user = session_user(&state, &jar)
+        .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
+    let local = req.local_part.trim().to_ascii_lowercase();
+    let domain = req.domain.trim().to_ascii_lowercase();
+    if local.is_empty()
+        || !local
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    {
+        return Err((StatusCode::BAD_REQUEST, "Invalid mailbox name".to_string()));
+    }
+    if req.password.len() < 8 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Mailbox password must be at least 8 characters".to_string(),
+        ));
+    }
+
+    let settings = state.db.get_settings();
+    let client =
+        StalwartClient::from_settings(&settings).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let email = format!("{local}@{domain}");
+    let display = if req.display_name.trim().is_empty() {
+        local.clone()
+    } else {
+        req.display_name.trim().to_string()
+    };
+    let stalwart_id = client
+        .create_account(&email, &display, &req.password)
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+
+    let rec = state
+        .db
+        .upsert_mail_account(
+            &stalwart_id,
+            &email,
+            &local,
+            &domain,
+            Some(&display),
+            Some(&user.email),
+            Some(&user.email),
+        )
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state
+        .db
+        .log_audit(Some(&user.email), "mail_created", &email);
+    Ok(Json(rec))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateMailRequest {
+    pub display_name: Option<String>,
+    pub password: Option<String>,
+}
+
+pub async fn web_mail_update(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<i64>,
+    Json(req): Json<UpdateMailRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let user = session_user(&state, &jar)
+        .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
+    let rec = state
+        .db
+        .get_mail_account_by_id(id)
+        .ok_or((StatusCode::NOT_FOUND, "Mailbox not found".to_string()))?;
+    let is_owner = rec
+        .owner_email
+        .as_deref()
+        .map(|o| o.eq_ignore_ascii_case(&user.email))
+        .unwrap_or(false);
+    if !is_owner && user.role != "admin" {
+        return Err((StatusCode::FORBIDDEN, "Not authorized".to_string()));
+    }
+
+    let settings = state.db.get_settings();
+    let client =
+        StalwartClient::from_settings(&settings).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+
+    if let Some(name) = req.display_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        client
+            .update_display_name(&rec.stalwart_account_id, name)
+            .await
+            .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+        state.db.update_mail_display_name(rec.id, name);
+    }
+    if let Some(pw) = req.password.as_deref().filter(|s| !s.is_empty()) {
+        if pw.len() < 8 {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "Password must be at least 8 characters".to_string(),
+            ));
+        }
+        client
+            .update_password(&rec.stalwart_account_id, pw)
+            .await
+            .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+        state
+            .db
+            .log_audit(Some(&user.email), "mail_password_changed", &rec.email);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn web_mail_delete(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let user = session_user(&state, &jar)
+        .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
+    let rec = state
+        .db
+        .get_mail_account_by_id(id)
+        .ok_or((StatusCode::NOT_FOUND, "Mailbox not found".to_string()))?;
+    let is_owner = rec
+        .owner_email
+        .as_deref()
+        .map(|o| o.eq_ignore_ascii_case(&user.email))
+        .unwrap_or(false);
+    if !is_owner && user.role != "admin" {
+        return Err((StatusCode::FORBIDDEN, "Not authorized".to_string()));
+    }
+
+    let settings = state.db.get_settings();
+    let client =
+        StalwartClient::from_settings(&settings).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    client
+        .delete_account(&rec.stalwart_account_id)
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+    state.db.mark_mail_deleted(rec.id);
+    state
+        .db
+        .log_audit(Some(&user.email), "mail_deleted", &rec.email);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize)]
+pub struct AdminMailDirectoryResponse {
+    pub enabled: bool,
+    pub directory: Vec<StalwartDirectoryAccount>,
+    pub tracked: Vec<MailAccountRecord>,
+}
+
+pub async fn admin_mail_directory(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<Json<AdminMailDirectoryResponse>, (StatusCode, String)> {
+    let _admin = require_admin(&state, &jar).map_err(|s| (s, "Admin required".to_string()))?;
+    let settings = state.db.get_settings();
+    if !settings.mail_enabled() {
+        return Ok(Json(AdminMailDirectoryResponse {
+            enabled: false,
+            directory: Vec::new(),
+            tracked: Vec::new(),
+        }));
+    }
+    let directory = match StalwartClient::from_settings(&settings) {
+        Ok(c) => c.list_directory_accounts().await.unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+    let tracked = state.db.list_all_mail_accounts();
+    Ok(Json(AdminMailDirectoryResponse {
+        enabled: true,
+        directory,
+        tracked,
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct AdminAssignMailRequest {
+    pub stalwart_account_id: String,
+    pub email: String,
+    #[serde(default)]
+    pub display_name: String,
+    pub owner_email: Option<String>,
+}
+
+pub async fn admin_assign_mail(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(req): Json<AdminAssignMailRequest>,
+) -> Result<Json<MailAccountRecord>, (StatusCode, String)> {
+    let admin = require_admin(&state, &jar).map_err(|s| (s, "Admin required".to_string()))?;
+    let owner = req
+        .owner_email
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(o) = owner {
+        if state.db.get_user_by_email(o).is_none() {
+            return Err((StatusCode::BAD_REQUEST, format!("User '{o}' not found")));
+        }
+    }
+    let (local, domain) = req.email.split_once('@').unwrap_or((&req.email, ""));
+    let display = (!req.display_name.trim().is_empty()).then_some(req.display_name.trim());
+    let rec = state
+        .db
+        .upsert_mail_account(
+            &req.stalwart_account_id,
+            &req.email,
+            local,
+            domain,
+            display,
+            owner,
+            None,
+        )
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state.db.log_audit(
+        Some(&admin.email),
+        "mail_owner_assigned",
+        &format!("{} -> {}", req.email, owner.unwrap_or("(unassigned)")),
+    );
+    Ok(Json(rec))
 }
 
 #[derive(Deserialize)]
@@ -648,6 +1283,10 @@ pub async fn serve_public_file(
     }
 
     let Some(file) = state.db.get_file_by_slug(slug) else {
+        // Bare website URLs redirect to /{slug}/ when a hosted website exists
+        if !slug_param.contains('.') && state.db.get_website_by_slug(slug).is_some() {
+            return Redirect::temporary(&format!("/{slug}/")).into_response();
+        }
         return (StatusCode::NOT_FOUND, "File not found").into_response();
     };
 
