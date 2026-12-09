@@ -620,6 +620,7 @@ th { color: var(--muted); font-weight: 600; }
 
 <script>
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 const THEMES = [
   { id: 'earth-dark', name: 'Earth Dark', colors: ['#181613', '#312a22', '#8fbe73'] },
@@ -880,7 +881,7 @@ function renderMdLibrary() {
   for (const f of items) {
     const card = document.createElement('div');
     card.className = 'entity-card';
-    card.innerHTML = `<a href="${f.url}" target="_blank" rel="noopener">${f.original_name}</a><p class="muted">${fmtBytes(f.size_bytes)} · ${f.view_count} views · ${(f.created_at || '').slice(0, 10)}</p>`;
+    card.innerHTML = `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.original_name)}</a><p class="muted">${fmtBytes(f.size_bytes)} · ${f.view_count} views · ${esc((f.created_at || '').slice(0, 10))}</p>`;
     const row = document.createElement('div');
     row.className = 'row';
     const prevBtn = document.createElement('button');
@@ -949,7 +950,7 @@ async function loadWebsites() {
 
     const body = document.createElement('div');
     body.className = 'site-card-body';
-    body.innerHTML = `<a href="${s.url}" target="_blank" rel="noopener">${s.title || (s.slug + '/')}</a><p class="muted">${s.file_count} files · ${fmtBytes(s.total_bytes)} · updated ${(s.updated_at || '').slice(0, 10)}</p>`;
+    body.innerHTML = `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || (s.slug + '/'))}</a><p class="muted">${s.file_count} files · ${fmtBytes(s.total_bytes)} · updated ${esc((s.updated_at || '').slice(0, 10))}</p>`;
 
     const row = document.createElement('div');
     row.className = 'row';
@@ -1030,7 +1031,7 @@ function renderMailList() {
   for (const m of items) {
     const tr = document.createElement('tr');
     const note = (m.display_name || '—').replace(/^Created via 7DataBin by .+$/, '—');
-    tr.innerHTML = `<td><strong>${m.email}</strong></td><td class="muted mail-note" title="${m.display_name || ''}">${note}</td><td class="muted">${(m.created_at || '').slice(0, 10)}</td><td><div class="row" style="justify-content:flex-end;"></div></td>`;
+    tr.innerHTML = `<td><strong>${esc(m.email)}</strong></td><td class="muted mail-note" title="${esc(m.display_name || '')}">${esc(note)}</td><td class="muted">${esc((m.created_at || '').slice(0, 10))}</td><td><div class="row" style="justify-content:flex-end;"></div></td>`;
     const act = tr.querySelector('td:last-child .row');
     const cp = document.createElement('button');
     cp.className = 'btn sm'; cp.textContent = 'Copy';
@@ -1130,7 +1131,7 @@ function renderAdminUsers() {
   tbody.innerHTML = '';
   for (const u of slice) {
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${u.email}</td><td><span class="pill">${u.role}</span></td><td>${u.file_count}</td><td>${fmtBytes(u.total_bytes)}</td><td>${u.is_banned ? 'Banned' : 'Active'}</td><td></td>`;
+    tr.innerHTML = `<td>${esc(u.email)}</td><td><span class="pill">${esc(u.role)}</span></td><td>${u.file_count}</td><td>${fmtBytes(u.total_bytes)}</td><td>${u.is_banned ? 'Banned' : 'Active'}</td><td></td>`;
     const td = tr.lastElementChild;
     const roleBtn = document.createElement('button');
     roleBtn.className = 'btn sm'; roleBtn.textContent = u.role === 'admin' ? 'Make User' : 'Make Admin';
@@ -1167,7 +1168,7 @@ function renderAdminAudit() {
   for (const ev of adminData.audit_events || []) {
     if (q && !ev.action.toLowerCase().includes(q) && !(ev.actor_email || '').toLowerCase().includes(q) && !ev.detail.toLowerCase().includes(q)) continue;
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td class="muted">${ev.created_at}</td><td>${ev.actor_email || '—'}</td><td><code>${ev.action}</code></td><td>${ev.detail}</td>`;
+    tr.innerHTML = `<td class="muted">${esc(ev.created_at)}</td><td>${esc(ev.actor_email || '—')}</td><td><code>${esc(ev.action)}</code></td><td>${esc(ev.detail)}</td>`;
     body.appendChild(tr);
   }
 }
@@ -1213,7 +1214,7 @@ async function loadAdmin() {
     for (const acc of mailDir.directory) {
       const tr = document.createElement('tr');
       const curOwner = trackedMap.get(acc.id)?.owner_email || '';
-      tr.innerHTML = `<td>${acc.email}</td><td>${acc.display_name || '—'}</td><td><input type="text" value="${curOwner}" placeholder="user@domain" style="width:190px;" /></td><td></td>`;
+      tr.innerHTML = `<td>${esc(acc.email)}</td><td>${esc(acc.display_name || '—')}</td><td><input type="text" value="${esc(curOwner)}" placeholder="user@domain" style="width:190px;" /></td><td></td>`;
       const input = tr.querySelector('input');
       const btn = document.createElement('button');
       btn.className = 'btn sm'; btn.textContent = 'Assign';

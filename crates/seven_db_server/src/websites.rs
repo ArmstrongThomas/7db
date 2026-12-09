@@ -279,10 +279,18 @@ fn execute_php_cgi(
     } else {
         php_bin.trim()
     };
+    let canonical_site = site_dir
+        .canonicalize()
+        .unwrap_or_else(|_| site_dir.to_path_buf());
     let canonical_script = script_path
         .canonicalize()
         .unwrap_or_else(|_| script_path.to_path_buf());
+    // Defense-in-depth: ensure resolved script stays inside canonical_site
+    if !canonical_script.starts_with(&canonical_site) {
+        return (StatusCode::FORBIDDEN, "Script outside website root").into_response();
+    }
     let script_str = canonical_script.to_string_lossy().to_string();
+    let site_str = canonical_site.to_string_lossy().to_string();
     let query = ctx.uri.query().unwrap_or("");
     let content_type = ctx
         .headers
@@ -306,7 +314,14 @@ fn execute_php_cgi(
         .unwrap_or("");
 
     let mut cmd = Command::new(bin);
-    cmd.current_dir(site_dir)
+    // Sandbox PHP to this website's directory and disable shell execution functions
+    cmd.arg("-d")
+        .arg(format!("open_basedir={site_str}"))
+        .arg("-d")
+        .arg("max_execution_time=15")
+        .arg("-d")
+        .arg("disable_functions=exec,passthru,shell_exec,system,proc_open,popen,pcntl_exec")
+        .current_dir(&canonical_site)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -347,6 +362,29 @@ fn execute_php_cgi(
     if !ctx.body.is_empty() {
         if let Some(mut stdin) = child.stdin.take() {
             let _ = stdin.write_all(&ctx.body);
+        }
+    }
+
+    // Enforce hard 15-second timeout so runaway PHP scripts cannot hang worker threads
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return (StatusCode::GATEWAY_TIMEOUT, "PHP script timed out").into_response();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(e) => {
+                return (
+                    StatusCode::BAD_GATEWAY,
+                    format!("PHP execution failed: {e}"),
+                )
+                    .into_response();
+            }
         }
     }
 

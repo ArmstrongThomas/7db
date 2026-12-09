@@ -296,6 +296,15 @@ impl Database {
                 "stalwart_excluded_domains",
                 serde_json::to_string(&defaults.stalwart_excluded_domains).unwrap_or_default(),
             ),
+            (
+                "website_php_enabled",
+                if defaults.website_php_enabled { "1" } else { "0" }.to_string(),
+            ),
+            ("website_php_bin", defaults.website_php_bin.clone()),
+            (
+                "allow_inline_html",
+                if defaults.allow_inline_html { "1" } else { "0" }.to_string(),
+            ),
         ];
         for (k, v) in pairs {
             conn.execute(
@@ -350,6 +359,17 @@ impl Database {
                         if let Ok(v) = serde_json::from_str::<Vec<String>>(&row.1) {
                             settings.stalwart_excluded_domains = v;
                         }
+                    }
+                    "website_php_enabled" => {
+                        settings.website_php_enabled = matches!(row.1.as_str(), "1" | "true");
+                    }
+                    "website_php_bin" => {
+                        if !row.1.trim().is_empty() {
+                            settings.website_php_bin = row.1;
+                        }
+                    }
+                    "allow_inline_html" => {
+                        settings.allow_inline_html = matches!(row.1.as_str(), "1" | "true");
                     }
                     _ => {}
                 }
@@ -409,6 +429,30 @@ impl Database {
             (
                 "stalwart_excluded_domains",
                 serde_json::to_string(&excluded).unwrap_or_else(|_| "[]".to_string()),
+            ),
+            (
+                "website_php_enabled",
+                if s.website_php_enabled { "1" } else { "0" }.to_string(),
+            ),
+            (
+                "website_php_bin",
+                {
+                    let clean = s
+                        .website_php_bin
+                        .trim()
+                        .chars()
+                        .filter(|c| !matches!(c, '\r' | '\n' | '\0'))
+                        .collect::<String>();
+                    if clean.is_empty() {
+                        "php-cgi".to_string()
+                    } else {
+                        clean
+                    }
+                },
+            ),
+            (
+                "allow_inline_html",
+                if s.allow_inline_html { "1" } else { "0" }.to_string(),
             ),
         ];
         for (k, v) in pairs {

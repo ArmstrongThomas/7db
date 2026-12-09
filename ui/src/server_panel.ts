@@ -150,6 +150,14 @@ const el = <T extends HTMLElement>(id: string): T => {
   return node as T;
 };
 
+const esc = (s: unknown): string =>
+  String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 function fmtBytes(n: number): string {
   if (n >= 1073741824) return `${(n / 1073741824).toFixed(2)} GiB`;
   if (n >= 1048576) return `${(n / 1048576).toFixed(1)} MiB`;
@@ -332,12 +340,15 @@ export class ServerPanelController {
       box.appendChild(img);
     } else if (VID_EXTS.has(ext)) {
       const vid = document.createElement('video');
-      vid.src = raw;
       vid.muted = true;
       vid.loop = true;
       vid.playsInline = true;
-      vid.preload = 'metadata';
-      box.onmouseenter = () => void vid.play().catch(() => {});
+      vid.preload = 'none';
+      vid.dataset.src = raw;
+      box.onmouseenter = () => {
+        if (!vid.src && vid.dataset.src) vid.src = vid.dataset.src;
+        void vid.play().catch(() => {});
+      };
       box.onmouseleave = () => vid.pause();
       box.appendChild(vid);
     } else {
@@ -500,6 +511,7 @@ export class ServerPanelController {
       this.renderPagination();
       return;
     }
+    const frag = document.createDocumentFragment();
     this.cachedFiles.forEach((f, idx) => {
       const card = document.createElement('article');
       card.className = 'file-card';
@@ -519,7 +531,7 @@ export class ServerPanelController {
 
       const meta = document.createElement('div');
       meta.className = 'card-meta-row';
-      meta.innerHTML = `<span>${fmtBytes(f.size_bytes)} · ${f.view_count} views</span><span>${(f.created_at || '').slice(0, 10)}${f.deleted_at ? ' · TRASH' : ''}</span>`;
+      meta.innerHTML = `<span>${fmtBytes(f.size_bytes)} · ${f.view_count} views</span><span>${esc((f.created_at || '').slice(0, 10))}${f.deleted_at ? ' · TRASH' : ''}</span>`;
       info.append(title, meta);
 
       const actions = document.createElement('div');
@@ -573,8 +585,9 @@ export class ServerPanelController {
       }
       body.append(info, actions);
       card.append(thumb, body);
-      container.appendChild(card);
+      frag.appendChild(card);
     });
+    container.appendChild(frag);
     this.renderPagination();
   }
 
@@ -657,6 +670,20 @@ export class ServerPanelController {
         list.innerHTML = '<p class="muted">No hosted websites yet. Click "+ Publish Website" to deploy a ZIP bundle.</p>';
         return;
       }
+      const siteObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const fr = entry.target as HTMLIFrameElement;
+            if (fr.dataset.src && !fr.src) {
+              fr.src = fr.dataset.src;
+            }
+            siteObserver.unobserve(fr);
+          }
+        },
+        { rootMargin: '120px' },
+      );
+      const frag = document.createDocumentFragment();
       for (const s of sites) {
         const card = document.createElement('article');
         card.className = 'entity-card site-card';
@@ -665,10 +692,11 @@ export class ServerPanelController {
         thumb.className = 'site-thumb';
         thumb.title = `Click to preview ${s.slug}/`;
         const iframe = document.createElement('iframe');
-        iframe.src = s.url;
+        iframe.dataset.src = s.url;
         iframe.loading = 'lazy';
         iframe.tabIndex = -1;
         iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+        siteObserver.observe(iframe);
         const badge = document.createElement('span');
         badge.className = 'site-thumb-badge';
         badge.textContent = `/${s.slug}/`;
@@ -767,8 +795,9 @@ export class ServerPanelController {
         actions.append(openBtn, dlBtn, copyBtn, renBtn, delBtn);
         body.append(title, sub, actions);
         card.append(thumb, body);
-        list.appendChild(card);
+        frag.appendChild(card);
       }
+      list.appendChild(frag);
     } catch (err) {
       list.innerHTML = `<p class="muted">Failed to load websites: ${String(err)}</p>`;
     }
@@ -1016,7 +1045,7 @@ export class ServerPanelController {
     for (const ev of filtered) {
       const row = document.createElement('div');
       row.className = 'history-row';
-      row.innerHTML = `<div class="history-meta"><span class="history-name">${ev.action}</span><span class="history-sub">${ev.created_at} · ${ev.actor_email || '—'} · ${ev.detail}</span></div>`;
+      row.innerHTML = `<div class="history-meta"><span class="history-name">${esc(ev.action)}</span><span class="history-sub">${esc(ev.created_at)} · ${esc(ev.actor_email || '—')} · ${esc(ev.detail)}</span></div>`;
       auditEl.appendChild(row);
     }
   }

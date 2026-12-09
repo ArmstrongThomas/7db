@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::{Multipart, Path, Query, State};
@@ -154,14 +156,51 @@ fn validate_email(email: &str) -> bool {
         && !trimmed.contains(char::is_whitespace)
 }
 
+/// Sliding-window per-IP rate limiter for auth & registration endpoints (25 requests / 5 minutes).
+fn check_auth_rate_limit(headers: &HeaderMap) -> bool {
+    static BUCKETS: OnceLock<Mutex<HashMap<String, Vec<Instant>>>> = OnceLock::new();
+    let map = BUCKETS.get_or_init(|| Mutex::new(HashMap::new()));
+    let client_ip = headers
+        .get("cf-connecting-ip")
+        .or_else(|| headers.get("x-forwarded-for"))
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(',').next())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "local".to_string());
+
+    let now = Instant::now();
+    let window = Duration::from_secs(300);
+    let max_hits = 25usize;
+
+    let mut guard = map.lock().unwrap();
+    if guard.len() > 4096 {
+        guard.retain(|_, v| {
+            v.retain(|t| now.duration_since(*t) < window);
+            !v.is_empty()
+        });
+    }
+    let entry = guard.entry(client_ip).or_default();
+    entry.retain(|t| now.duration_since(*t) < window);
+    if entry.len() >= max_hits {
+        return false;
+    }
+    entry.push(now);
+    true
+}
+
 // ============================
 // Device / Client API (/api/*)
 // ============================
 
 pub async fn api_auth(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Form(form): Form<HashMap<String, String>>,
 ) -> impl IntoResponse {
+    if !check_auth_rate_limit(&headers) {
+        return "-1".to_string();
+    }
     if let (Some(email), Some(password)) = (form.get("e"), form.get("p")) {
         if let Some(user) = state.db.authenticate_password(email, password) {
             return format!("1,{},LIFETIME,0", user.api_key);
@@ -178,8 +217,12 @@ pub async fn api_auth(
 
 pub async fn api_register(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Form(form): Form<HashMap<String, String>>,
 ) -> Response {
+    if !check_auth_rate_limit(&headers) {
+        return (StatusCode::TOO_MANY_REQUESTS, "-1,rate_limited").into_response();
+    }
     let email = form.get("email").map(String::as_str).unwrap_or("").trim();
     let password = form.get("password").map(String::as_str).unwrap_or("");
     let reg_key = form.get("reg_key").map(String::as_str).unwrap_or("");
@@ -317,12 +360,24 @@ fn session_user(state: &AppState, jar: &CookieJar, headers: &HeaderMap) -> Optio
     state.db.get_user_by_session(cookie.value())
 }
 
-fn build_session_cookie(token: String) -> Cookie<'static> {
-    Cookie::build((SESSION_COOKIE, token))
+fn build_session_cookie(token: String, is_https: bool) -> Cookie<'static> {
+    let mut b = Cookie::build((SESSION_COOKIE, token))
         .path("/")
         .http_only(true)
-        .same_site(SameSite::Lax)
-        .build()
+        .same_site(SameSite::Lax);
+    if is_https {
+        b = b.secure(true);
+    }
+    b.build()
+}
+
+fn request_is_https(settings: &ServerSettings, headers: &HeaderMap) -> bool {
+    settings.public_url.starts_with("https://")
+        || headers
+            .get("x-forwarded-proto")
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.eq_ignore_ascii_case("https"))
+            .unwrap_or(false)
 }
 
 #[derive(Serialize)]
@@ -394,8 +449,15 @@ pub struct WebAuthRequest {
 pub async fn web_login(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Json(req): Json<WebAuthRequest>,
 ) -> Result<(CookieJar, Json<UserRecord>), (StatusCode, String)> {
+    if !check_auth_rate_limit(&headers) {
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many login attempts. Please wait a few minutes.".to_string(),
+        ));
+    }
     let user = state
         .db
         .authenticate_password(&req.email, &req.password)
@@ -404,14 +466,23 @@ pub async fn web_login(
         .db
         .create_session(user.id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok((jar.add(build_session_cookie(token)), Json(user)))
+    let settings = state.db.get_settings();
+    let is_https = request_is_https(&settings, &headers);
+    Ok((jar.add(build_session_cookie(token, is_https)), Json(user)))
 }
 
 pub async fn web_register(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Json(req): Json<WebAuthRequest>,
 ) -> Result<(CookieJar, Json<UserRecord>), (StatusCode, String)> {
+    if !check_auth_rate_limit(&headers) {
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many registration attempts. Please wait a few minutes.".to_string(),
+        ));
+    }
     if !validate_email(&req.email) {
         return Err((StatusCode::BAD_REQUEST, "Invalid email address".to_string()));
     }
@@ -454,7 +525,8 @@ pub async fn web_register(
         .db
         .create_session(user.id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok((jar.add(build_session_cookie(token)), Json(user)))
+    let is_https = request_is_https(&settings, &headers);
+    Ok((jar.add(build_session_cookie(token, is_https)), Json(user)))
 }
 
 pub async fn web_logout(State(state): State<AppState>, jar: CookieJar) -> CookieJar {
@@ -1287,6 +1359,20 @@ pub async fn web_mail_create(
     let settings = state.db.get_settings();
     let client =
         StalwartClient::from_settings(&settings).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    // Enforce that requested domain is in the server's active non-excluded domain list
+    let allowed_domains = client
+        .list_domains()
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+    if !allowed_domains
+        .iter()
+        .any(|d| d.name.eq_ignore_ascii_case(&domain))
+    {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Selected mail domain is not available.".to_string(),
+        ));
+    }
     let email = format!("{local}@{domain}");
     let display = if req.display_name.trim().is_empty() {
         local.clone()

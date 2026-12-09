@@ -42,12 +42,30 @@ use tauri_plugin_opener::OpenerExt;
 
 pub struct AppState {
     pub config: Mutex<ClientConfig>,
+    pub api_client: Mutex<Option<(String, Option<String>, ApiClient)>>,
     #[cfg(desktop)]
     pub region_overlays: Mutex<RegionOverlayState>,
     #[cfg(desktop)]
     pub active_upload: Mutex<ActiveUploadState>,
     #[cfg(desktop)]
     pub tray_disable_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+}
+
+impl AppState {
+    /// Returns a pooled/cached `ApiClient` keyed by `(server_url, proxy_url)`,
+    /// reusing HTTP/2 + TLS sessions across commands instead of re-initializing per request.
+    pub fn get_api_client(&self, cfg: &ClientConfig) -> Result<ApiClient, String> {
+        let mut guard = self.api_client.lock().map_err(|e| e.to_string())?;
+        if let Some((url, proxy, client)) = guard.as_ref() {
+            if url == &cfg.server_url && proxy == &cfg.proxy_url {
+                return Ok(client.clone());
+            }
+        }
+        let client = ApiClient::with_proxy(&cfg.server_url, cfg.proxy_url.as_deref())
+            .map_err(|e| e.to_string())?;
+        *guard = Some((cfg.server_url.clone(), cfg.proxy_url.clone(), client.clone()));
+        Ok(client)
+    }
 }
 
 #[cfg(desktop)]
@@ -241,8 +259,7 @@ async fn fetch_history(state: State<'_, AppState>) -> Result<Vec<HistoryItem>, S
         .as_deref()
         .filter(|k| !k.trim().is_empty())
         .ok_or_else(|| "Not signed in".to_string())?;
-    let client = ApiClient::with_proxy(&cfg.server_url, cfg.proxy_url.as_deref())
-        .map_err(|e| e.to_string())?;
+    let client = state.get_api_client(&cfg)?;
     client.history(api_key).await.map_err(|e| e.to_string())
 }
 
@@ -254,7 +271,7 @@ async fn server_web_request(
     body: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
     let trimmed_path = path.trim_start_matches('/');
-    if !trimmed_path.starts_with("web/") {
+    if !trimmed_path.starts_with("web/") || trimmed_path.contains("..") {
         return Err("Invalid server panel API path".to_string());
     }
     let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
@@ -263,8 +280,7 @@ async fn server_web_request(
         .as_deref()
         .filter(|k| !k.trim().is_empty())
         .ok_or_else(|| "Not signed in".to_string())?;
-    let client = ApiClient::with_proxy(&cfg.server_url, cfg.proxy_url.as_deref())
-        .map_err(|e| e.to_string())?;
+    let client = state.get_api_client(&cfg)?;
     let res = client
         .web_request_str(api_key, &method, trimmed_path, body)
         .await
@@ -296,8 +312,7 @@ async fn server_publish_website(
         .as_deref()
         .filter(|k| !k.trim().is_empty())
         .ok_or_else(|| "Not signed in".to_string())?;
-    let client = ApiClient::with_proxy(&cfg.server_url, cfg.proxy_url.as_deref())
-        .map_err(|e| e.to_string())?;
+    let client = state.get_api_client(&cfg)?;
     client
         .web_publish_website(api_key, &slug, &title, &zip_filename, zip_bytes)
         .await
@@ -316,8 +331,7 @@ async fn server_download_website(
         .as_deref()
         .filter(|k| !k.trim().is_empty())
         .ok_or_else(|| "Not signed in".to_string())?;
-    let client = ApiClient::with_proxy(&cfg.server_url, cfg.proxy_url.as_deref())
-        .map_err(|e| e.to_string())?;
+    let client = state.get_api_client(&cfg)?;
     let bytes = client
         .web_download_bytes(api_key, &format!("web/websites/{slug}/download"))
         .await
@@ -373,8 +387,7 @@ async fn delete_upload(
         .as_deref()
         .filter(|k| !k.trim().is_empty())
         .ok_or_else(|| "Not signed in".to_string())?;
-    let client = ApiClient::with_proxy(&cfg.server_url, cfg.proxy_url.as_deref())
-        .map_err(|e| e.to_string())?;
+    let client = state.get_api_client(&cfg)?;
     client
         .delete(api_key, file_id)
         .await
@@ -910,6 +923,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState {
             config: Mutex::new(initial_config.clone()),
+            api_client: Mutex::new(None),
             #[cfg(desktop)]
             region_overlays: Mutex::new(RegionOverlayState::default()),
             #[cfg(desktop)]
