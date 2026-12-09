@@ -25,9 +25,16 @@ async fn security_headers(req: Request, next: Next) -> Response {
         .or_insert_with(|| HeaderValue::from_static("nosniff"));
     hdrs.entry("referrer-policy")
         .or_insert_with(|| HeaderValue::from_static("strict-origin-when-cross-origin"));
-    // Protect dashboard & API routes from clickjacking while still allowing external SWF iframe embeds
-    let is_swf_embed = path.ends_with(".swf");
-    if !is_swf_embed {
+    // Protect dashboard & API routes from clickjacking while allowing public file previews,
+    // SWF embeds, and hosted websites to render inside the Tauri Native Client and external iframes.
+    let is_dashboard_or_api = path == "/"
+        || matches!(
+            path.as_str(),
+            "/dashboard" | "/dashboard.php" | "/websites" | "/websites.php" | "/markdown" | "/mail_accounts" | "/admin"
+        )
+        || path.starts_with("/web/")
+        || path.starts_with("/api/");
+    if is_dashboard_or_api {
         hdrs.entry("x-frame-options")
             .or_insert_with(|| HeaderValue::from_static("SAMEORIGIN"));
     }
