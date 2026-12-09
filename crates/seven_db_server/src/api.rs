@@ -1111,6 +1111,41 @@ pub async fn web_delete_website(
     }
 }
 
+pub async fn web_download_website(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> Response {
+    let Some(user) = session_user(&state, &jar, &headers) else {
+        return (StatusCode::UNAUTHORIZED, "Sign in required").into_response();
+    };
+    let Some(site) = state.db.get_website_by_slug(&slug) else {
+        return (StatusCode::NOT_FOUND, "Website not found").into_response();
+    };
+    if site.user_id != user.id && user.role != "admin" {
+        return (StatusCode::FORBIDDEN, "Not authorized").into_response();
+    }
+    let site_dir = state.website_path(&slug);
+    match tokio::task::spawn_blocking(move || websites::pack_website_zip(&site_dir)).await {
+        Ok(Ok(zip_bytes)) => {
+            let disp = format!("attachment; filename=\"{}.zip\"", site.slug);
+            let mut builder = Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "application/zip")
+                .header(header::CONTENT_LENGTH, zip_bytes.len());
+            if let Ok(val) = HeaderValue::from_str(&disp) {
+                builder = builder.header(header::CONTENT_DISPOSITION, val);
+            }
+            builder
+                .body(Body::from(zip_bytes))
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        }
+        Ok(Err(err)) => (StatusCode::BAD_REQUEST, err).into_response(),
+        Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+    }
+}
+
 pub async fn serve_website_root(
     State(state): State<AppState>,
     Path(slug): Path<String>,

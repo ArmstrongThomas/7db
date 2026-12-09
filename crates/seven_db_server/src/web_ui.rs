@@ -955,6 +955,8 @@ async function loadWebsites() {
     row.className = 'row';
     const openA = document.createElement('a');
     openA.className = 'btn primary sm'; openA.href = s.url; openA.target = '_blank'; openA.rel = 'noopener'; openA.textContent = 'Open';
+    const dlA = document.createElement('a');
+    dlA.className = 'btn sm'; dlA.href = '/web/websites/' + encodeURIComponent(s.slug) + '/download'; dlA.download = s.slug + '.zip'; dlA.textContent = 'Download ZIP';
     const upd = document.createElement('button');
     upd.className = 'btn sm'; upd.textContent = 'Update ZIP';
     upd.onclick = () => { $('ws-slug').value = s.slug; $('ws-title').value = s.title; $('ws-modal').classList.remove('hidden'); };
@@ -977,7 +979,7 @@ async function loadWebsites() {
       await api('/web/websites/' + encodeURIComponent(s.slug), { method: 'DELETE' });
       toast('Website deleted'); loadWebsites();
     };
-    row.append(openA, upd, ren, del);
+    row.append(openA, dlA, upd, ren, del);
     body.appendChild(row);
     card.append(thumb, body);
     list.appendChild(card);

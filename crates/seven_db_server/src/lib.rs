@@ -69,6 +69,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/web/text/{id}", get(api::web_get_text).put(api::web_update_text))
         // Hosted Websites API
         .route("/web/websites", get(api::web_list_websites).post(api::web_publish_website))
+        .route("/web/websites/{slug}/download", get(api::web_download_website))
         .route("/web/websites/{slug}/rename", post(api::web_rename_website))
         .route("/web/websites/{slug}", delete(api::web_delete_website))
         // Stalwart Mail Management API

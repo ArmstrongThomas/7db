@@ -5,7 +5,8 @@ use std::process::{Command, Stdio};
 use axum::body::Body;
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use zip::ZipArchive;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 pub const MAX_WEBSITE_FILES: usize = 2000;
 pub const MAX_WEBSITE_EXTRACTED_BYTES: u64 = 100 * 1024 * 1024; // 100 MiB
@@ -194,6 +195,70 @@ pub fn extract_website_zip(
     }
     std::fs::rename(&staging, target_dir).map_err(|e| e.to_string())?;
     Ok((written_files, written_bytes))
+}
+
+/// Packs a hosted website directory into a re-uploadable `.zip` archive in memory.
+pub fn pack_website_zip(site_dir: &Path) -> Result<Vec<u8>, String> {
+    if !site_dir.is_dir() {
+        return Err("Website directory not found on disk.".into());
+    }
+    let mut cursor = Cursor::new(Vec::new());
+    {
+        let mut writer = ZipWriter::new(&mut cursor);
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let mut stack: Vec<PathBuf> = vec![site_dir.to_path_buf()];
+        let mut total_bytes: u64 = 0;
+
+        while let Some(dir) = stack.pop() {
+            let entries = std::fs::read_dir(&dir).map_err(|e| e.to_string())?;
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if meta.file_type().is_symlink() {
+                    continue;
+                }
+                if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
+                    if name.starts_with('.') {
+                        continue;
+                    }
+                }
+                if meta.is_dir() {
+                    stack.push(path);
+                } else if meta.is_file() {
+                    total_bytes = total_bytes.saturating_add(meta.len());
+                    if total_bytes > MAX_WEBSITE_EXTRACTED_BYTES * 2 {
+                        return Err(
+                            "Website is too large to zip on the fly (>200 MiB uncompressed)."
+                                .into(),
+                        );
+                    }
+                    let Ok(rel) = path.strip_prefix(site_dir) else {
+                        continue;
+                    };
+                    let rel_str = rel
+                        .components()
+                        .filter_map(|c| match c {
+                            Component::Normal(s) => s.to_str(),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                        .join("/");
+                    if rel_str.is_empty() {
+                        continue;
+                    }
+                    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                    writer
+                        .start_file(&rel_str, opts)
+                        .map_err(|e| e.to_string())?;
+                    writer.write_all(&bytes).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        writer.finish().map_err(|e| e.to_string())?;
+    }
+    Ok(cursor.into_inner())
 }
 
 pub struct WebsiteRequestContext {
