@@ -6,13 +6,33 @@ pub mod stalwart;
 pub mod web_ui;
 pub mod websites;
 
-use axum::extract::DefaultBodyLimit;
+use axum::extract::{DefaultBodyLimit, Request};
+use axum::http::HeaderValue;
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{any, delete, get, patch, post, put};
 use axum::Router;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
 use crate::api::AppState;
+
+async fn security_headers(req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    let mut resp = next.run(req).await;
+    let hdrs = resp.headers_mut();
+    hdrs.entry("x-content-type-options")
+        .or_insert_with(|| HeaderValue::from_static("nosniff"));
+    hdrs.entry("referrer-policy")
+        .or_insert_with(|| HeaderValue::from_static("strict-origin-when-cross-origin"));
+    // Protect dashboard & API routes from clickjacking while still allowing external SWF iframe embeds
+    let is_swf_embed = path.ends_with(".swf");
+    if !is_swf_embed {
+        hdrs.entry("x-frame-options")
+            .or_insert_with(|| HeaderValue::from_static("SAMEORIGIN"));
+    }
+    resp
+}
 
 pub fn build_router(state: AppState) -> Router {
     Router::new()
@@ -43,9 +63,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/web/files/{id}/delete", post(api::web_delete_file))
         .route("/web/files/{id}/restore", post(api::web_restore_file))
         .route("/web/files/{id}", delete(api::web_purge_file))
-        // Markdown Creator & Editor API
+        // Markdown & Plaintext Creator / Editor API
         .route("/web/markdown", post(api::web_create_markdown))
         .route("/web/markdown/{id}", get(api::web_get_markdown).put(api::web_update_markdown))
+        .route("/web/text/{id}", get(api::web_get_text).put(api::web_update_text))
         // Hosted Websites API
         .route("/web/websites", get(api::web_list_websites).post(api::web_publish_website))
         .route("/web/websites/{slug}/rename", post(api::web_rename_website))
@@ -66,6 +87,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/{slug}/{*asset_path}", any(api::serve_website_asset))
         // Public file serving & bare website redirect
         .route("/{slug}", get(api::serve_public_file))
+        .layer(middleware::from_fn(security_headers))
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024 * 1024))
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())

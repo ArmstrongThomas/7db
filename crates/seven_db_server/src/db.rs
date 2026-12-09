@@ -29,6 +29,8 @@ pub struct ServerSettings {
     // Optional PHP execution for hosted websites
     pub website_php_enabled: bool,
     pub website_php_bin: String,
+    // Safeguard: render uploaded .html/.htm directly as webpages (off by default for public multi-user hosts)
+    pub allow_inline_html: bool,
 }
 
 impl Default for ServerSettings {
@@ -48,6 +50,7 @@ impl Default for ServerSettings {
             stalwart_excluded_domains: Vec::new(),
             website_php_enabled: false,
             website_php_bin: "php-cgi".to_string(),
+            allow_inline_html: false,
         }
     }
 }

@@ -78,6 +78,7 @@ interface AdminOverview {
     stalwart_excluded_domains: string[];
     website_php_enabled: boolean;
     website_php_bin: string;
+    allow_inline_html: boolean;
   };
   stats: {
     total_users: number;
@@ -137,6 +138,11 @@ const VID_EXTS = new Set(['mp4', 'webm', 'mov', 'mkv']);
 const AUD_EXTS = new Set(['mp3', 'wav', 'ogg', 'flac', 'm4a']);
 const MODEL_EXTS = new Set(['glb', 'gltf', 'obj', 'stl', 'ply']);
 const ZIP_EXTS = new Set(['zip', 'tar', 'gz', '7z', 'rar']);
+const EDITABLE_TEXT_EXTS = new Set([
+  'md', 'txt', 'log', 'json', 'csv', 'xml', 'yaml', 'yml', 'toml', 'rs', 'ts', 'tsx',
+  'js', 'jsx', 'py', 'php', 'c', 'cpp', 'h', 'hpp', 'cs', 'go', 'java', 'kt', 'sh',
+  'bash', 'ps1', 'bat', 'css', 'html', 'htm', 'sql',
+]);
 
 const el = <T extends HTMLElement>(id: string): T => {
   const node = document.getElementById(id);
@@ -165,6 +171,7 @@ export class ServerPanelController {
   public mailEnabled = false;
   private webmailUrl = '';
   private editingMdId: number | null = null;
+  private editingIsPlainText = false;
   private cachedFiles: ServerFile[] = [];
   private filesMeta = { total: 0, page: 1, limit: 24, total_pages: 1 };
   private viewMode: 'grid' | 'list' = (localStorage.getItem('7db_nat_view') as 'grid' | 'list') || 'grid';
@@ -417,6 +424,31 @@ export class ServerPanelController {
       this.toast('Link copied.', 'success');
     };
     el('nat-preview-open').onclick = () => void openUrl(f.url);
+
+    const editBtn = el('nat-preview-edit');
+    if (f.id && EDITABLE_TEXT_EXTS.has(ext) && !f.deleted_at) {
+      editBtn.classList.remove('hidden');
+      editBtn.onclick = async () => {
+        this.closePreview();
+        try {
+          const endpoint = ext === 'md' ? `web/markdown/${f.id}` : `web/text/${f.id}`;
+          const doc = await webReq<{ id: number; original_name: string; content: string }>('GET', endpoint);
+          this.editingMdId = doc.id;
+          this.editingIsPlainText = ext !== 'md';
+          el('nat-md-heading').textContent = ext === 'md' ? 'Edit Markdown' : 'Edit Text File';
+          const nameInput = el<HTMLInputElement>('nat-md-filename');
+          nameInput.value = doc.original_name;
+          nameInput.disabled = true;
+          el<HTMLTextAreaElement>('nat-md-source').value = doc.content;
+          el('btn-nat-md-save').textContent = 'Save Changes';
+          el('nat-md-modal').classList.remove('hidden');
+        } catch (err) {
+          this.toast(String(err), 'error');
+        }
+      };
+    } else {
+      editBtn.classList.add('hidden');
+    }
 
     const body = el('nat-preview-body');
     body.innerHTML = '';
@@ -988,6 +1020,7 @@ export class ServerPanelController {
       stalwart_excluded_domains: excl,
       website_php_enabled: el<HTMLInputElement>('nat-adm-ws-php').checked,
       website_php_bin: el<HTMLInputElement>('nat-adm-ws-php-bin').value.trim() || 'php-cgi',
+      allow_inline_html: el<HTMLInputElement>('nat-adm-allow-html').checked,
     });
     this.toast('Server settings saved live!', 'success');
     await this.detectCapabilities();
@@ -1024,6 +1057,7 @@ export class ServerPanelController {
       el<HTMLInputElement>('nat-adm-st-excl').value = (c.stalwart_excluded_domains || []).join(', ');
       el<HTMLInputElement>('nat-adm-ws-php').checked = Boolean(c.website_php_enabled);
       el<HTMLInputElement>('nat-adm-ws-php-bin').value = c.website_php_bin || 'php-cgi';
+      el<HTMLInputElement>('nat-adm-allow-html').checked = Boolean(c.allow_inline_html);
 
       this.adminUsers = data.users || [];
       this.renderAdminUsers();
@@ -1144,6 +1178,7 @@ export class ServerPanelController {
 
     el('btn-nat-md-new').onclick = () => {
       this.editingMdId = null;
+      this.editingIsPlainText = false;
       el('nat-md-heading').textContent = 'New Markdown Document';
       const nameInput = el<HTMLInputElement>('nat-md-filename');
       nameInput.disabled = false;
@@ -1161,15 +1196,19 @@ export class ServerPanelController {
       const content = el<HTMLTextAreaElement>('nat-md-source').value;
       try {
         if (this.editingMdId !== null) {
-          await webReq('PUT', `web/markdown/${this.editingMdId}`, { content });
-          this.toast('Markdown updated (backup saved).', 'success');
+          const endpoint = this.editingIsPlainText
+            ? `web/text/${this.editingMdId}`
+            : `web/markdown/${this.editingMdId}`;
+          await webReq('PUT', endpoint, { content });
+          this.toast('File saved (backup created).', 'success');
         } else {
           const filename = el<HTMLInputElement>('nat-md-filename').value.trim() || 'untitled.md';
           const res = await webReq<{ url: string }>('POST', 'web/markdown', { filename, content });
           this.toast(`Published: ${res.url}`, 'success');
         }
         el('nat-md-modal').classList.add('hidden');
-        await this.loadMarkdownLibrary();
+        if (this.editingIsPlainText) await this.loadFiles();
+        else await this.loadMarkdownLibrary();
       } catch (err) {
         this.toast(String(err), 'error');
       }

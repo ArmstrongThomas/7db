@@ -129,7 +129,7 @@ fn format_size(bytes: i64) -> String {
     }
 }
 
-fn is_code_or_text_ext(ext: &str) -> bool {
+pub fn is_code_or_text_ext(ext: &str) -> bool {
     matches!(
         ext,
         "txt"
@@ -169,15 +169,21 @@ fn is_code_or_text_ext(ext: &str) -> bool {
     )
 }
 
-pub fn render_preview_page(file: &FileRecord, embed: bool) -> String {
+pub fn render_preview_page(
+    file: &FileRecord,
+    embed: bool,
+    chromeless: bool,
+    can_edit: bool,
+    allow_inline_html: bool,
+) -> String {
     let ext = file.extension.as_str();
     match ext {
-        "swf" => render_swf_page(file, embed),
-        "md" => render_markdown_page(file, embed),
+        "swf" => render_swf_page(file, embed, chromeless),
+        "md" => render_markdown_page(file, embed, can_edit),
         "glb" | "gltf" | "obj" | "stl" | "ply" => render_model_page(file, embed),
         "zip" | "7z" => render_zip_page(file, embed),
         "pdf" => render_pdf_page(file, embed),
-        _ if is_code_or_text_ext(ext) => render_code_page(file, embed),
+        _ if is_code_or_text_ext(ext) => render_code_page(file, embed, can_edit, allow_inline_html),
         _ => render_media_or_fallback_page(file, embed),
     }
 }
@@ -196,7 +202,18 @@ h1 { margin:0; font-size:15px; overflow-wrap:anywhere; }
 .btn.primary { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
 .btn.active { border-color:var(--accent); color:var(--accent); }
 main { flex:1; min-height:0; display:flex; flex-direction:column; }
+.powered-footer { display:flex; align-items:center; justify-content:center; gap:8px; padding:6px 14px; border-top:1px solid var(--border); background:var(--panel); color:var(--muted); font-size:11.5px; flex-shrink:0; flex-wrap:wrap; }
+.powered-footer a { color:var(--muted); text-decoration:none; }
+.powered-footer a:hover { color:var(--accent); text-decoration:underline; }
 "#;
+
+fn powered_footer_html(embed: bool) -> &'static str {
+    if embed {
+        ""
+    } else {
+        r#"<footer class="powered-footer"><span>Powered by <a href="https://github.com/ArmstrongThomas/7db" target="_blank" rel="noopener">7DataBin</a></span><span>·</span><a href="https://7db.pw/tommy/" target="_blank" rel="noopener">Built by Tommy</a></footer>"#
+    }
+}
 
 fn header_html(file: &FileRecord, extra_controls: &str, embed: bool) -> String {
     if embed {
@@ -217,7 +234,7 @@ fn header_html(file: &FileRecord, extra_controls: &str, embed: bool) -> String {
   </div>
   <div class="actions">
     {extra_controls}
-    <a class="btn" href="{raw_url}">Raw</a>
+    <a class="btn" href="{raw_url}">Raw File</a>
     <a class="btn primary" href="{dl_url}">Download</a>
   </div>
 </header>"#,
@@ -226,14 +243,36 @@ fn header_html(file: &FileRecord, extra_controls: &str, embed: bool) -> String {
     )
 }
 
-fn render_swf_page(file: &FileRecord, embed: bool) -> String {
+fn render_swf_page(file: &FileRecord, embed: bool, chromeless: bool) -> String {
     let title = html_escape(&file.original_name);
     let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
+    if chromeless {
+        return format!(
+            r#"<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title}</title>
+<style>html,body{{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}}ruffle-player{{width:100%;height:100%;display:block;}}</style>
+<script src="https://unpkg.com/@ruffle-rs/ruffle"></script>
+</head><body>
+<script>
+window.addEventListener('DOMContentLoaded', () => {{
+  const ruffle = window.RufflePlayer && window.RufflePlayer.newest();
+  if (!ruffle) return;
+  const player = ruffle.createPlayer();
+  document.body.appendChild(player);
+  player.load({{ url: '{raw_url}' }});
+}});
+</script>
+</body></html>"#
+        );
+    }
     let controls = r#"<button class="btn active" id="mode-fit" type="button">Fit</button>
     <button class="btn" id="mode-orig" type="button">Original</button>
     <button class="btn" id="mode-fill" type="button">Fill</button>
     <button class="btn" id="btn-fs" type="button">Fullscreen</button>"#;
     let hdr = header_html(file, controls, embed);
+    let ftr = powered_footer_html(embed);
 
     format!(
         r#"<!doctype html>
@@ -251,6 +290,7 @@ ruffle-player {{ width:100%; height:100%; border-radius:6px; overflow:hidden; }}
 </head><body>
 {hdr}
 <main id="stage"><div id="player-box"></div></main>
+{ftr}
 <script>
 window.addEventListener('DOMContentLoaded', () => {{
   const box = document.getElementById('player-box');
@@ -283,19 +323,29 @@ window.addEventListener('DOMContentLoaded', () => {{
     )
 }
 
-fn render_markdown_page(file: &FileRecord, embed: bool) -> String {
+fn render_markdown_page(file: &FileRecord, embed: bool, can_edit: bool) -> String {
     let title = html_escape(&file.original_name);
     let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
     let toc_active = if embed { "" } else { " active" };
+    let edit_btn = if can_edit {
+        format!(
+            r#"<a class="btn primary" href="/#markdown?edit={}" target="_top">Edit</a>"#,
+            file.id
+        )
+    } else {
+        String::new()
+    };
     let controls = format!(
-        r#"<button class="btn{toc_active}" id="btn-toc" type="button" title="Toggle Table of Contents">TOC</button>
-    <button class="btn active" id="btn-formatted" type="button">Formatted</button>
-    <button class="btn" id="btn-raw" type="button">Raw</button>
+        r#"{edit_btn}
+    <button class="btn{toc_active}" id="btn-toc" type="button" title="Toggle Table of Contents">TOC</button>
+    <button class="btn active" id="btn-formatted" type="button">Preview</button>
+    <button class="btn" id="btn-raw" type="button">Source</button>
     <button class="btn" id="btn-font-dec" type="button" title="Smaller text">A-</button>
     <button class="btn" id="btn-font-inc" type="button" title="Larger text">A+</button>
     <button class="btn" id="btn-copy" type="button">Copy</button>"#
     );
     let hdr = header_html(file, &controls, embed);
+    let ftr = powered_footer_html(embed);
     let toc_hidden = if embed { " hidden" } else { "" };
 
     format!(
@@ -351,6 +401,7 @@ main {{ flex-direction:row; align-items:stretch; overflow:hidden; }}
     </article>
   </div>
 </main>
+{ftr}
 <script>
 let rawText = '';
 let fontSize = 15;
@@ -699,12 +750,57 @@ iframe {{ flex:1; width:100%; height:100%; border:0; background:#1c1915; }}
     )
 }
 
-fn render_code_page(file: &FileRecord, embed: bool) -> String {
+fn render_code_page(
+    file: &FileRecord,
+    embed: bool,
+    can_edit: bool,
+    allow_inline_html: bool,
+) -> String {
     let title = html_escape(&file.original_name);
     let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
-    let controls = r#"<button class="btn" id="btn-wrap" type="button">Wrap</button>
-    <button class="btn" id="btn-copy" type="button">Copy</button>"#;
-    let hdr = header_html(file, controls, embed);
+    let is_html = matches!(file.extension.as_str(), "html" | "htm");
+    let edit_btn = if can_edit {
+        format!(
+            r#"<a class="btn primary" href="/#files?edit={}" target="_top">Edit</a>"#,
+            file.id
+        )
+    } else {
+        String::new()
+    };
+    let html_btns = if is_html {
+        let render_label = if allow_inline_html {
+            "Rendered"
+        } else {
+            "Sandboxed Preview"
+        };
+        format!(
+            r#"<button class="btn active" id="btn-html-render" type="button">{render_label}</button>
+    <button class="btn" id="btn-html-source" type="button">Source</button>"#
+        )
+    } else {
+        String::new()
+    };
+    let controls = format!(
+        r#"{edit_btn}
+    {html_btns}
+    <button class="btn" id="btn-wrap" type="button">Wrap</button>
+    <button class="btn" id="btn-copy" type="button">Copy</button>"#
+    );
+    let hdr = header_html(file, &controls, embed);
+    let ftr = powered_footer_html(embed);
+    let sandbox_attr = if allow_inline_html {
+        ""
+    } else {
+        r#" sandbox="allow-scripts""#
+    };
+    let render_pane = if is_html {
+        format!(
+            r#"<iframe id="html-frame" src="{raw_url}"{sandbox_attr} title="{title}"></iframe>"#
+        )
+    } else {
+        String::new()
+    };
+    let code_hidden = if is_html { " hidden" } else { "" };
 
     format!(
         r#"<!doctype html>
@@ -712,23 +808,58 @@ fn render_code_page(file: &FileRecord, embed: bool) -> String {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title}</title>
 <style>{SHARED_CSS}
-main {{ padding:14px; align-items:center; overflow:auto; }}
+main {{ padding:0; align-items:stretch; overflow:hidden; position:relative; }}
+#html-frame {{ flex:1; width:100%; height:100%; border:0; background:#ffffff; }}
+#code-wrap {{ flex:1; padding:14px; display:flex; justify-content:center; align-items:flex-start; overflow:auto; }}
 .code-box {{ width:min(1040px, 100%); background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:auto; }}
 pre {{ margin:0; padding:16px 20px; font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace; white-space:pre; }}
 pre.wrap {{ white-space:pre-wrap; word-break:break-word; }}
+.hidden {{ display:none !important; }}
 </style>
 </head><body>
 {hdr}
-<main><div class="code-box"><pre id="code">Loading…</pre></div></main>
+<main>
+  {render_pane}
+  <div id="code-wrap" class="{code_hidden}"><div class="code-box"><pre id="code">Loading…</pre></div></div>
+</main>
+{ftr}
 <script>
 const pre = document.getElementById('code');
+const codeWrap = document.getElementById('code-wrap');
+const htmlFrame = document.getElementById('html-frame');
 let text = '';
 fetch('{raw_url}').then(r => r.text()).then(t => {{ text = t; pre.textContent = t; }});
 document.getElementById('btn-wrap').onclick = (e) => {{
   const wrapped = pre.classList.toggle('wrap');
   e.target.classList.toggle('active', wrapped);
 }};
-document.getElementById('btn-copy').onclick = () => navigator.clipboard.writeText(text);
+document.getElementById('btn-copy').onclick = () => {{
+  navigator.clipboard.writeText(text);
+  const b = document.getElementById('btn-copy');
+  b.textContent = 'Copied!';
+  setTimeout(() => {{ b.textContent = 'Copy'; }}, 1200);
+}};
+const btnRender = document.getElementById('btn-html-render');
+const btnSource = document.getElementById('btn-html-source');
+if (btnRender && btnSource && htmlFrame) {{
+  const showSource = () => {{
+    htmlFrame.classList.add('hidden');
+    codeWrap.classList.remove('hidden');
+    btnSource.classList.add('active');
+    btnRender.classList.remove('active');
+  }};
+  const showRender = () => {{
+    htmlFrame.classList.remove('hidden');
+    codeWrap.classList.add('hidden');
+    btnRender.classList.add('active');
+    btnSource.classList.remove('active');
+  }};
+  btnRender.onclick = showRender;
+  btnSource.onclick = showSource;
+  if ((new URLSearchParams(window.location.search).get('view') || '').toLowerCase() === 'source') {{
+    showSource();
+  }}
+}}
 </script>
 </body></html>"#
     )
@@ -739,6 +870,7 @@ fn render_media_or_fallback_page(file: &FileRecord, embed: bool) -> String {
     let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
     let dl_url = format!("/{}.{}?download=1", file.slug, file.extension);
     let hdr = header_html(file, "", embed);
+    let ftr = powered_footer_html(embed);
 
     let media = if file.mime_type.starts_with("image/") && file.extension != "svg" {
         format!(
@@ -770,6 +902,7 @@ img.zoomed {{ max-width:none; max-height:none; cursor:zoom-out; }}
 </head><body>
 {hdr}
 <main>{media}</main>
+{ftr}
 <script>
 const img = document.getElementById('img-preview');
 if (img) img.onclick = () => {{

@@ -853,6 +853,90 @@ pub async fn web_update_markdown(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub async fn web_get_text(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<MarkdownDocResponse>, (StatusCode, String)> {
+    let user = session_user(&state, &jar, &headers)
+        .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
+    let file = state
+        .db
+        .get_file_by_id(id)
+        .ok_or((StatusCode::NOT_FOUND, "File not found".to_string()))?;
+    if file.user_id != user.id && user.role != "admin" {
+        return Err((StatusCode::FORBIDDEN, "Not authorized".to_string()));
+    }
+    if file.extension != "md" && !previews::is_code_or_text_ext(&file.extension) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "File is not an editable text document".to_string(),
+        ));
+    }
+    let content = tokio::fs::read_to_string(state.disk_path(&file))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let settings = state.db.get_settings();
+    let url = state.file_url(&settings, &file);
+    Ok(Json(MarkdownDocResponse {
+        id: file.id,
+        original_name: file.original_name,
+        slug: file.slug,
+        url,
+        content,
+    }))
+}
+
+pub async fn web_update_text(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(req): Json<UpdateMarkdownRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let user = session_user(&state, &jar, &headers)
+        .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
+    if req.content.len() > 2 * 1024 * 1024 {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Text document exceeds 2 MiB limit".to_string(),
+        ));
+    }
+    let file = state
+        .db
+        .get_file_by_id(id)
+        .ok_or((StatusCode::NOT_FOUND, "File not found".to_string()))?;
+    if file.user_id != user.id && user.role != "admin" {
+        return Err((StatusCode::FORBIDDEN, "Not authorized".to_string()));
+    }
+    if file.extension != "md" && !previews::is_code_or_text_ext(&file.extension) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "File is not an editable text document".to_string(),
+        ));
+    }
+
+    let disk = state.disk_path(&file);
+    if let Ok(prev) = tokio::fs::read(&disk).await {
+        let _ = std::fs::create_dir_all(&state.backups_dir);
+        let ts = chrono::Utc::now().timestamp();
+        let backup = state
+            .backups_dir
+            .join(format!("{}_{}_{}.{}.bak", file.id, file.slug, ts, file.extension));
+        let _ = tokio::fs::write(backup, prev).await;
+    }
+
+    tokio::fs::write(&disk, req.content.as_bytes())
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state.db.update_file_size(file.id, req.content.len() as i64);
+    state
+        .db
+        .log_audit(Some(&user.email), "text_edited", &file.original_name);
+    Ok(StatusCode::NO_CONTENT)
+}
+
 // ============================
 // Hosted Websites API
 // ============================
@@ -1413,6 +1497,7 @@ pub struct ServeFileQuery {
     pub download: Option<String>,
     pub manifest: Option<String>,
     pub embed: Option<String>,
+    pub view: Option<String>,
 }
 
 fn parse_byte_range(header_val: &str, total_len: u64) -> Option<(u64, u64)> {
@@ -1447,6 +1532,7 @@ fn parse_byte_range(header_val: &str, total_len: u64) -> Option<(u64, u64)> {
 
 pub async fn serve_public_file(
     State(state): State<AppState>,
+    jar: CookieJar,
     Path(slug_param): Path<String>,
     Query(q): Query<ServeFileQuery>,
     headers: HeaderMap,
@@ -1489,17 +1575,79 @@ pub async fn serve_public_file(
 
     let want_download = q.download.is_some();
     let want_raw = q.raw.is_some() || want_download;
+    let embed = q.embed.as_deref() == Some("1");
+    let settings = state.db.get_settings();
+    let is_html = matches!(file.extension.as_str(), "html" | "htm");
 
     let accept = headers
         .get(header::ACCEPT)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    let browser_html = accept.contains("text/html") && !want_raw;
+    let sec_fetch_dest = headers
+        .get("sec-fetch-dest")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let sec_fetch_site = headers
+        .get("sec-fetch-site")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let ua = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let is_swf = file.extension == "swf";
+    // Chromeless Ruffle player when an SWF is embedded in an external iframe (or ?view=chromeless)
+    let swf_chromeless = is_swf
+        && ((sec_fetch_dest == "iframe" && !embed)
+            || (sec_fetch_site == "cross-site" && sec_fetch_dest == "iframe")
+            || q.view.as_deref() == Some("chromeless"));
+    // Sitewide hotlink / embed detection: non-document/non-iframe fetches (<img>, <video>, <audio>,
+    // <object>, <embed>, fetch/XHR) and social unfurl bots get raw bytes directly.
+    let is_hotlink_dest = !sec_fetch_dest.is_empty()
+        && sec_fetch_dest != "document"
+        && sec_fetch_dest != "iframe";
+    let is_embed_bot = !is_swf
+        && (ua.contains("discordbot")
+            || ua.contains("twitterbot")
+            || ua.contains("slackbot")
+            || ua.contains("telegrambot")
+            || ua.contains("whatsapp")
+            || ua.contains("facebookexternalhit"));
+    let browser_html =
+        (accept.contains("text/html") || swf_chromeless)
+            && !want_raw
+            && !is_hotlink_dest
+            && !is_embed_bot;
+
+    // If allow_inline_html is enabled, serve flat .html/.htm uploads directly as webpages
+    // unless ?embed=1 or ?view=source was explicitly requested.
+    if browser_html && is_html && settings.allow_inline_html && !embed && q.view.as_deref() != Some("source") {
+        let Ok(bytes) = tokio::fs::read(&disk_path).await else {
+            return (StatusCode::NOT_FOUND, "File missing on disk").into_response();
+        };
+        state.db.increment_view_count(file.id);
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+            .header("X-Content-Type-Options", "nosniff")
+            .body(Body::from(bytes))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    }
 
     if browser_html {
         state.db.increment_view_count(file.id);
-        let embed = q.embed.as_deref() == Some("1");
-        return Html(previews::render_preview_page(&file, embed)).into_response();
+        let can_edit = session_user(&state, &jar, &headers)
+            .map(|u| u.id == file.user_id || u.role == "admin")
+            .unwrap_or(false);
+        return Html(previews::render_preview_page(
+            &file,
+            embed,
+            swf_chromeless,
+            can_edit,
+            settings.allow_inline_html,
+        ))
+        .into_response();
     }
 
     let Ok(bytes) = tokio::fs::read(&disk_path).await else {
@@ -1510,14 +1658,23 @@ pub async fn serve_public_file(
         state.db.increment_view_count(file.id);
     }
 
-    // Prevent active HTML/SVG XSS when served inline; serve SWF with application/x-shockwave-flash
+    // Serve HTML as text/html when requested raw (sandboxed via CSP if allow_inline_html is off),
+    // and prevent active SVG/XML XSS by serving as text/plain.
     let safe_mime = match file.extension.as_str() {
-        "html" | "htm" | "svg" | "xml" | "md" => "text/plain; charset=utf-8",
+        "html" | "htm" => {
+            if want_download {
+                "application/octet-stream"
+            } else {
+                "text/html; charset=utf-8"
+            }
+        }
+        "svg" | "xml" | "md" => "text/plain; charset=utf-8",
         "swf" => "application/x-shockwave-flash",
         "glb" => "model/gltf-binary",
         "gltf" => "model/gltf+json",
         _ => file.mime_type.as_str(),
     };
+    let sandbox_csp = is_html && !settings.allow_inline_html && !want_download;
 
     let total_len = bytes.len() as u64;
 
@@ -1559,6 +1716,10 @@ pub async fn serve_public_file(
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::CONTENT_LENGTH, total_len)
         .header("X-Content-Type-Options", "nosniff");
+
+    if sandbox_csp {
+        resp = resp.header("Content-Security-Policy", "sandbox allow-scripts");
+    }
 
     if want_download {
         let disp = format!(

@@ -427,8 +427,12 @@ th { color: var(--muted); font-weight: 600; }
           <label><span>Trash Retention (Days)</span><input id="adm-retention" type="number" min="1" max="3650" required /></label>
         </div>
         <hr style="border:0;border-top:1px solid var(--border);width:100%;" />
-        <h3>Hosted Websites (Optional PHP)</h3>
+        <h3>Websites &amp; Flat HTML Safeguards</h3>
         <div class="grid2">
+          <label class="row" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer;color:var(--text);">
+            <input id="adm-allow-html" type="checkbox" style="width:auto;" />
+            <span>Render uploaded <code>.html</code>/<code>.htm</code> files as live webpages (keep off on untrusted public hosts)</span>
+          </label>
           <label class="row" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer;color:var(--text);">
             <input id="adm-ws-php" type="checkbox" style="width:auto;" />
             <span>Allow PHP execution (<code>.php</code> / <code>index.php</code>) in hosted websites</span>
@@ -511,6 +515,11 @@ th { color: var(--muted); font-weight: 600; }
       </div>
     </section>
   </main>
+
+  <footer class="muted" style="text-align:center;padding:10px 0 4px;border-top:1px solid var(--border);font-size:12px;">
+    Powered by <a href="https://github.com/ArmstrongThomas/7db" target="_blank" rel="noopener" style="color:var(--muted);text-decoration:underline;">7DataBin</a>
+    · <a href="https://7db.pw/tommy/" target="_blank" rel="noopener" style="color:var(--muted);text-decoration:underline;">Built by Tommy</a>
+  </footer>
 </div>
 
 <!-- Lightbox File Preview Modal -->
@@ -524,6 +533,7 @@ th { color: var(--muted); font-weight: 600; }
       <div class="row">
         <button id="preview-prev" class="btn sm" type="button">← Prev</button>
         <button id="preview-next" class="btn sm" type="button">Next →</button>
+        <button id="preview-edit" class="btn primary sm hidden" type="button">Edit</button>
         <button id="preview-copy" class="btn sm" type="button">Copy</button>
         <a id="preview-dl" class="btn sm" href="#" download>Download</a>
         <a id="preview-open-tab" class="btn primary sm" href="#" target="_blank" rel="noopener">Open Tab</a>
@@ -531,6 +541,22 @@ th { color: var(--muted); font-weight: 600; }
       </div>
     </div>
     <div id="preview-body" class="modal-body"></div>
+  </div>
+</div>
+
+<!-- Plaintext / Code Editor Modal -->
+<div id="text-modal" class="modal-backdrop hidden">
+  <div class="modal-card">
+    <div class="modal-head">
+      <strong id="text-modal-title">Edit File</strong>
+      <div class="row">
+        <button id="btn-text-save" class="btn primary sm" type="button">Save Changes</button>
+        <button id="btn-text-close" class="btn sm" type="button">Close</button>
+      </div>
+    </div>
+    <div class="modal-body padded">
+      <textarea id="text-source" style="flex:1;height:100%;min-height:380px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;line-height:1.55;"></textarea>
+    </div>
   </div>
 </div>
 
@@ -1169,6 +1195,7 @@ async function loadAdmin() {
   $('adm-st-excl').value = (cfg.stalwart_excluded_domains || []).join(', ');
   $('adm-ws-php').checked = Boolean(cfg.website_php_enabled);
   $('adm-ws-php-bin').value = cfg.website_php_bin || 'php-cgi';
+  $('adm-allow-html').checked = Boolean(cfg.allow_inline_html);
 
   adminExts = new Set(cfg.allowed_extensions || []);
   renderExtensionCards();
@@ -1221,11 +1248,40 @@ async function saveAdminSettingsPayload() {
       stalwart_webmail_url: $('adm-st-webmail').value.trim(),
       stalwart_excluded_domains: excl,
       website_php_enabled: $('adm-ws-php').checked,
-      website_php_bin: $('adm-ws-php-bin').value.trim() || 'php-cgi'
+      website_php_bin: $('adm-ws-php-bin').value.trim() || 'php-cgi',
+      allow_inline_html: $('adm-allow-html').checked
     })
   });
   toast('Server settings saved live!');
   await boot();
+}
+
+const EDITABLE_TEXT_EXTS = new Set([
+  'md','txt','log','json','csv','xml','yaml','yml','toml','rs','ts','tsx','js','jsx','py','php',
+  'c','cpp','h','hpp','cs','go','java','kt','sh','bash','ps1','bat','css','html','htm','sql'
+]);
+let editingTextId = null;
+
+async function openMarkdownEditorById(id) {
+  try {
+    const doc = await api('/web/markdown/' + id);
+    editingMdId = doc.id;
+    $('md-modal-title').textContent = 'Editing ' + doc.original_name;
+    $('md-filename').value = doc.original_name; $('md-filename').disabled = true;
+    $('md-source').value = doc.content; $('btn-md-save').textContent = 'Save Changes';
+    renderMdPreview();
+    $('md-modal').classList.remove('hidden');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function openTextEditorById(id) {
+  try {
+    const doc = await api('/web/text/' + id);
+    editingTextId = doc.id;
+    $('text-modal-title').textContent = 'Editing ' + doc.original_name;
+    $('text-source').value = doc.content;
+    $('text-modal').classList.remove('hidden');
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 function openPreviewFile(f, idx = -1, total = 0) {
@@ -1240,6 +1296,18 @@ function openPreviewFile(f, idx = -1, total = 0) {
   $('preview-prev').disabled = idx <= 0;
   $('preview-next').disabled = idx < 0 || idx >= total - 1;
   $('preview-copy').onclick = async () => { await navigator.clipboard.writeText(f.url); toast('Link copied!'); };
+
+  const editBtn = $('preview-edit');
+  if (f.id && EDITABLE_TEXT_EXTS.has(ext) && !f.deleted_at) {
+    editBtn.classList.remove('hidden');
+    editBtn.onclick = () => {
+      closePreviewModal();
+      if (ext === 'md') openMarkdownEditorById(f.id);
+      else openTextEditorById(f.id);
+    };
+  } else {
+    editBtn.classList.add('hidden');
+  }
 
   const body = $('preview-body');
   body.innerHTML = '';
@@ -1374,11 +1442,20 @@ function activatePane(p, updateHash = true) {
 
 function syncRouteFromLocation() {
   if (!me) return;
-  const rawHash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+  const rawHash = window.location.hash.replace(/^#\/?/, '');
   if (rawHash) {
-    const [pane, sub] = rawHash.split('/');
+    const [routePart, queryPart] = rawHash.split('?');
+    const [pane, sub] = routePart.toLowerCase().split('/');
     activatePane(pane, false);
     if (pane === 'admin' && sub) activateAdminPane(sub, false);
+    if (queryPart) {
+      const params = new URLSearchParams(queryPart);
+      const editId = Number(params.get('edit'));
+      if (editId > 0) {
+        if (pane === 'markdown') openMarkdownEditorById(editId);
+        else openTextEditorById(editId);
+      }
+    }
     return;
   }
   const path = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
@@ -1509,6 +1586,20 @@ $('btn-adm-check-update').onclick = async () => {
   } catch (e) { toast('Update check failed: ' + e.message, 'error'); }
 };
 
+// Plaintext / Code editor modal
+$('btn-text-close').onclick = () => $('text-modal').classList.add('hidden');
+$('btn-text-save').onclick = async () => {
+  if (!editingTextId) return;
+  try {
+    await api('/web/text/' + editingTextId, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: $('text-source').value })
+    });
+    toast('File saved (backup created)');
+    $('text-modal').classList.add('hidden');
+    await loadFiles();
+  } catch (err) { toast(err.message, 'error'); }
+};
+
 // Preview modal controls
 $('preview-prev').onclick = () => openPreviewAt(previewIndex - 1);
 $('preview-next').onclick = () => openPreviewAt(previewIndex + 1);
@@ -1518,6 +1609,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     closePreviewModal();
     $('md-modal').classList.add('hidden');
+    $('text-modal').classList.add('hidden');
     $('ws-modal').classList.add('hidden');
     $('mail-modal').classList.add('hidden');
   } else if (previewIndex >= 0) {
