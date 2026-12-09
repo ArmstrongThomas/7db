@@ -26,6 +26,9 @@ pub struct ServerSettings {
     pub stalwart_api_token: String,
     pub stalwart_webmail_url: String,
     pub stalwart_excluded_domains: Vec<String>,
+    // Optional PHP execution for hosted websites
+    pub website_php_enabled: bool,
+    pub website_php_bin: String,
 }
 
 impl Default for ServerSettings {
@@ -43,6 +46,8 @@ impl Default for ServerSettings {
             stalwart_api_token: String::new(),
             stalwart_webmail_url: String::new(),
             stalwart_excluded_domains: Vec::new(),
+            website_php_enabled: false,
+            website_php_bin: "php-cgi".to_string(),
         }
     }
 }

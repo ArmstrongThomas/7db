@@ -7,7 +7,7 @@ pub mod web_ui;
 pub mod websites;
 
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{delete, get, patch, post, put};
+use axum::routing::{any, delete, get, patch, post, put};
 use axum::Router;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
@@ -61,9 +61,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/web/admin/users/{id}", patch(api::admin_update_user))
         .route("/web/admin/mail", get(api::admin_mail_directory))
         .route("/web/admin/mail/assign", post(api::admin_assign_mail))
-        // Hosted website static asset serving
-        .route("/{slug}/", get(api::serve_website_root))
-        .route("/{slug}/{*asset_path}", get(api::serve_website_asset))
+        // Hosted website static & optional PHP serving
+        .route("/{slug}/", any(api::serve_website_root))
+        .route("/{slug}/{*asset_path}", any(api::serve_website_asset))
         // Public file serving & bare website redirect
         .route("/{slug}", get(api::serve_public_file))
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024 * 1024))
@@ -306,7 +306,7 @@ mod tests {
 
         let target = state.website_path("demo-site");
         let (count, bytes) =
-            websites::extract_website_zip(&zip_buf.into_inner(), &target).unwrap();
+            websites::extract_website_zip(&zip_buf.into_inner(), &target, false).unwrap();
         assert_eq!(count, 2);
         assert!(bytes > 0);
         state

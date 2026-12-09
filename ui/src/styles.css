@@ -1036,6 +1036,54 @@ textarea {
   white-space: nowrap;
 }
 
+.site-card {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.site-thumb {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  background: #100e0c;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.site-thumb iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1280px;
+  height: 800px;
+  border: 0;
+  transform: scale(0.24);
+  transform-origin: top left;
+  pointer-events: none;
+  background: #fff;
+}
+
+.site-thumb-badge {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(16, 14, 12, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f4ede1;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.site-card-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .theme-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));

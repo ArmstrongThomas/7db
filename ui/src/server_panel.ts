@@ -76,6 +76,8 @@ interface AdminOverview {
     stalwart_api_token: string;
     stalwart_webmail_url: string;
     stalwart_excluded_domains: string[];
+    website_php_enabled: boolean;
+    website_php_bin: string;
   };
   stats: {
     total_users: number;
@@ -400,17 +402,16 @@ export class ServerPanelController {
     bar.appendChild(btns);
   }
 
-  private openPreviewAt(idx: number): void {
-    if (idx < 0 || idx >= this.cachedFiles.length) return;
+  private openPreviewFile(f: ServerFile, idx = -1, total = 0): void {
     this.previewIndex = idx;
-    const f = this.cachedFiles[idx];
     const ext = (f.extension || '').toLowerCase();
     const raw = f.raw_url || `${f.url}?raw=1`;
 
     el('nat-preview-title').textContent = f.original_name;
-    el('nat-preview-meta').textContent = `${fmtBytes(f.size_bytes)} · ${f.view_count} views · ${f.created_at} (${idx + 1}/${this.cachedFiles.length})`;
+    const pos = idx >= 0 && total > 0 ? ` (${idx + 1}/${total})` : '';
+    el('nat-preview-meta').textContent = `${fmtBytes(f.size_bytes)} · ${f.view_count} views · ${f.created_at}${pos}`;
     el<HTMLButtonElement>('nat-preview-prev').disabled = idx <= 0;
-    el<HTMLButtonElement>('nat-preview-next').disabled = idx >= this.cachedFiles.length - 1;
+    el<HTMLButtonElement>('nat-preview-next').disabled = idx < 0 || idx >= total - 1;
     el('nat-preview-copy').onclick = async () => {
       await navigator.clipboard.writeText(f.url);
       this.toast('Link copied.', 'success');
@@ -444,6 +445,11 @@ export class ServerPanelController {
       body.appendChild(fr);
     }
     el('nat-preview-modal').classList.remove('hidden');
+  }
+
+  private openPreviewAt(idx: number): void {
+    if (idx < 0 || idx >= this.cachedFiles.length) return;
+    this.openPreviewFile(this.cachedFiles[idx], idx, this.cachedFiles.length);
   }
 
   private closePreview(): void {
@@ -558,6 +564,12 @@ export class ServerPanelController {
 
       const actions = document.createElement('div');
       actions.className = 'row-actions';
+      const prevBtn = document.createElement('button');
+      prevBtn.className = 'btn btn-ghost btn-sm';
+      prevBtn.type = 'button';
+      prevBtn.textContent = 'Preview';
+      prevBtn.onclick = () => this.openPreviewFile(f);
+
       const editBtn = document.createElement('button');
       editBtn.className = 'btn btn-primary btn-sm';
       editBtn.type = 'button';
@@ -596,7 +608,7 @@ export class ServerPanelController {
       openBtn.textContent = 'Open';
       openBtn.onclick = () => void openUrl(f.url);
 
-      actions.append(editBtn, copyBtn, openBtn);
+      actions.append(prevBtn, editBtn, copyBtn, openBtn);
       card.append(title, sub, actions);
       list.appendChild(card);
     }
@@ -614,7 +626,37 @@ export class ServerPanelController {
       }
       for (const s of sites) {
         const card = document.createElement('article');
-        card.className = 'entity-card';
+        card.className = 'entity-card site-card';
+
+        const thumb = document.createElement('div');
+        thumb.className = 'site-thumb';
+        thumb.title = `Click to preview ${s.slug}/`;
+        const iframe = document.createElement('iframe');
+        iframe.src = s.url;
+        iframe.loading = 'lazy';
+        iframe.tabIndex = -1;
+        iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+        const badge = document.createElement('span');
+        badge.className = 'site-thumb-badge';
+        badge.textContent = `/${s.slug}/`;
+        thumb.append(iframe, badge);
+        thumb.onclick = () =>
+          this.openPreviewFile({
+            id: 0,
+            slug: s.slug,
+            extension: 'html',
+            original_name: `${s.title || s.slug} (Website)`,
+            size_bytes: s.total_bytes,
+            view_count: s.file_count,
+            created_at: (s.updated_at || '').slice(0, 10),
+            deleted_at: null,
+            url: s.url,
+            raw_url: s.url,
+            download_url: s.url,
+          });
+
+        const body = document.createElement('div');
+        body.className = 'site-card-body';
         const title = document.createElement('div');
         title.className = 'entity-title';
         title.textContent = s.title || `${s.slug}/`;
@@ -670,7 +712,8 @@ export class ServerPanelController {
         };
 
         actions.append(openBtn, copyBtn, renBtn, delBtn);
-        card.append(title, sub, actions);
+        body.append(title, sub, actions);
+        card.append(thumb, body);
         list.appendChild(card);
       }
     } catch (err) {
@@ -943,6 +986,8 @@ export class ServerPanelController {
       stalwart_api_token: el<HTMLInputElement>('nat-adm-st-token').value.trim(),
       stalwart_webmail_url: el<HTMLInputElement>('nat-adm-st-webmail').value.trim(),
       stalwart_excluded_domains: excl,
+      website_php_enabled: el<HTMLInputElement>('nat-adm-ws-php').checked,
+      website_php_bin: el<HTMLInputElement>('nat-adm-ws-php-bin').value.trim() || 'php-cgi',
     });
     this.toast('Server settings saved live!', 'success');
     await this.detectCapabilities();
@@ -977,6 +1022,8 @@ export class ServerPanelController {
       el<HTMLInputElement>('nat-adm-st-token').value = c.stalwart_api_token || '';
       el<HTMLInputElement>('nat-adm-st-webmail').value = c.stalwart_webmail_url || '';
       el<HTMLInputElement>('nat-adm-st-excl').value = (c.stalwart_excluded_domains || []).join(', ');
+      el<HTMLInputElement>('nat-adm-ws-php').checked = Boolean(c.website_php_enabled);
+      el<HTMLInputElement>('nat-adm-ws-php-bin').value = c.website_php_bin || 'php-cgi';
 
       this.adminUsers = data.users || [];
       this.renderAdminUsers();

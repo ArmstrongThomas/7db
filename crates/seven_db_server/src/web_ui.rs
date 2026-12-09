@@ -180,9 +180,20 @@ code { background: var(--bg); padding: 2px 6px; border-radius: 5px; font-size: 1
 .swatches { display: flex; gap: 6px; }
 .swatch-dot { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(128,128,128,.35); }
 
-/* Entity Cards (Markdown / Websites / Mail) */
-.entity-card { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+/* Entity Cards (Markdown / Websites) */
+.entity-card { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
 .entity-card a { color: var(--accent); text-decoration: none; font-weight: 700; word-break: break-all; }
+.site-card { padding: 0; gap: 0; }
+.site-thumb { position: relative; aspect-ratio: 16 / 10; background: #100e0c; overflow: hidden; border-bottom: 1px solid var(--border); cursor: pointer; }
+.site-thumb iframe { position: absolute; top: 0; left: 0; width: 1280px; height: 800px; border: 0; transform: scale(0.25); transform-origin: top left; pointer-events: none; background: #fff; }
+.site-thumb-badge { position: absolute; bottom: 6px; right: 6px; padding: 2px 7px; border-radius: 5px; background: rgba(16, 14, 12, 0.84); border: 1px solid rgba(255, 255, 255, 0.14); color: #f4ede1; font-size: 10.5px; font-weight: 700; }
+.site-card-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.mail-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mail-chip { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--border); background: var(--bg); color: var(--muted); cursor: pointer; }
+.mail-chip.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.mail-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); }
+.mail-table-wrap table td { vertical-align: middle; }
+.mail-note { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Admin Extension Category Cards */
 .ext-cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
@@ -348,7 +359,8 @@ th { color: var(--muted); font-weight: 600; }
           <button id="btn-open-mail-modal" class="btn primary" type="button">+ Create Mailbox</button>
         </div>
       </div>
-      <div id="mail-list" class="card-grid"></div>
+      <div id="mail-domain-chips" class="mail-filters"></div>
+      <div id="mail-list"></div>
     </section>
 
     <!-- Account & Theme Pane -->
@@ -413,6 +425,15 @@ th { color: var(--muted); font-weight: 600; }
           <label><span>Max Upload Size (MiB)</span><input id="adm-max-mb" type="number" min="1" max="2048" required /></label>
           <label><span>Short Link Length (4–16)</span><input id="adm-slug-len" type="number" min="4" max="16" required /></label>
           <label><span>Trash Retention (Days)</span><input id="adm-retention" type="number" min="1" max="3650" required /></label>
+        </div>
+        <hr style="border:0;border-top:1px solid var(--border);width:100%;" />
+        <h3>Hosted Websites (Optional PHP)</h3>
+        <div class="grid2">
+          <label class="row" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer;color:var(--text);">
+            <input id="adm-ws-php" type="checkbox" style="width:auto;" />
+            <span>Allow PHP execution (<code>.php</code> / <code>index.php</code>) in hosted websites</span>
+          </label>
+          <label><span>PHP-CGI Binary Path</span><input id="adm-ws-php-bin" type="text" placeholder="php-cgi (or C:\php\php-cgi.exe)" /></label>
         </div>
         <hr style="border:0;border-top:1px solid var(--border);width:100%;" />
         <h3>Stalwart Mail Integration (Optional)</h3>
@@ -836,6 +857,9 @@ function renderMdLibrary() {
     card.innerHTML = `<a href="${f.url}" target="_blank" rel="noopener">${f.original_name}</a><p class="muted">${fmtBytes(f.size_bytes)} · ${f.view_count} views · ${(f.created_at || '').slice(0, 10)}</p>`;
     const row = document.createElement('div');
     row.className = 'row';
+    const prevBtn = document.createElement('button');
+    prevBtn.className = 'btn sm'; prevBtn.textContent = 'Preview';
+    prevBtn.onclick = () => openPreviewFile(f);
     const editBtn = document.createElement('button');
     editBtn.className = 'btn primary sm'; editBtn.textContent = 'Edit';
     editBtn.onclick = async () => {
@@ -850,7 +874,7 @@ function renderMdLibrary() {
     const cp = document.createElement('button');
     cp.className = 'btn sm'; cp.textContent = 'Copy Link';
     cp.onclick = async () => { await navigator.clipboard.writeText(f.url); toast('Link copied!'); };
-    row.append(editBtn, cp);
+    row.append(prevBtn, editBtn, cp);
     card.appendChild(row);
     list.appendChild(card);
   }
@@ -872,10 +896,39 @@ async function loadWebsites() {
   }
   for (const s of sites) {
     const card = document.createElement('div');
-    card.className = 'entity-card';
-    card.innerHTML = `<a href="${s.url}" target="_blank" rel="noopener">${s.slug}/</a><p class="muted">${s.file_count} files · ${fmtBytes(s.total_bytes)} · updated ${(s.updated_at || '').slice(0, 10)}</p>`;
+    card.className = 'entity-card site-card';
+
+    const thumb = document.createElement('div');
+    thumb.className = 'site-thumb';
+    thumb.title = 'Click to preview ' + s.slug + '/';
+    const iframe = document.createElement('iframe');
+    iframe.src = s.url;
+    iframe.loading = 'lazy';
+    iframe.tabIndex = -1;
+    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+    const badge = document.createElement('span');
+    badge.className = 'site-thumb-badge';
+    badge.textContent = `/${s.slug}/`;
+    thumb.append(iframe, badge);
+    thumb.onclick = () => openPreviewFile({
+      original_name: (s.title || s.slug) + ' (Website)',
+      extension: 'html',
+      size_bytes: s.total_bytes,
+      view_count: s.file_count,
+      created_at: (s.updated_at || '').slice(0, 10),
+      url: s.url,
+      raw_url: s.url,
+      download_url: s.url
+    });
+
+    const body = document.createElement('div');
+    body.className = 'site-card-body';
+    body.innerHTML = `<a href="${s.url}" target="_blank" rel="noopener">${s.title || (s.slug + '/')}</a><p class="muted">${s.file_count} files · ${fmtBytes(s.total_bytes)} · updated ${(s.updated_at || '').slice(0, 10)}</p>`;
+
     const row = document.createElement('div');
     row.className = 'row';
+    const openA = document.createElement('a');
+    openA.className = 'btn primary sm'; openA.href = s.url; openA.target = '_blank'; openA.rel = 'noopener'; openA.textContent = 'Open';
     const upd = document.createElement('button');
     upd.className = 'btn sm'; upd.textContent = 'Update ZIP';
     upd.onclick = () => { $('ws-slug').value = s.slug; $('ws-title').value = s.title; $('ws-modal').classList.remove('hidden'); };
@@ -898,33 +951,59 @@ async function loadWebsites() {
       await api('/web/websites/' + encodeURIComponent(s.slug), { method: 'DELETE' });
       toast('Website deleted'); loadWebsites();
     };
-    row.append(upd, ren, del);
-    card.appendChild(row);
+    row.append(openA, upd, ren, del);
+    body.appendChild(row);
+    card.append(thumb, body);
     list.appendChild(card);
   }
 }
 
-async function loadMail() {
-  const data = await api('/web/mail/overview');
-  if (!data.enabled) return;
-  if (data.webmail_url) { $('btn-open-webmail').href = data.webmail_url; $('btn-open-webmail').classList.remove('hidden'); }
-  const domSel = $('mc-domain');
-  domSel.innerHTML = '';
-  for (const d of data.domains) {
-    const opt = document.createElement('option'); opt.value = d.name; opt.textContent = '@' + d.name; domSel.appendChild(opt);
+let allMailboxes = [];
+let activeMailDomain = 'all';
+
+function renderMailList() {
+  const chips = $('mail-domain-chips');
+  chips.innerHTML = '';
+  const counts = new Map();
+  for (const m of allMailboxes) {
+    const dom = (m.email.split('@')[1] || '').toLowerCase();
+    counts.set(dom, (counts.get(dom) || 0) + 1);
   }
+  if (counts.size > 1) {
+    const mkChip = (val, label) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mail-chip' + (activeMailDomain === val ? ' active' : '');
+      b.textContent = label;
+      b.onclick = () => { activeMailDomain = val; renderMailList(); };
+      return b;
+    };
+    chips.appendChild(mkChip('all', `All (${allMailboxes.length})`));
+    for (const [dom, cnt] of Array.from(counts.entries()).sort()) {
+      chips.appendChild(mkChip(dom, `@${dom} (${cnt})`));
+    }
+  }
+
   const list = $('mail-list');
   list.innerHTML = '';
-  if (!data.mailboxes.length) {
+  const items = allMailboxes.filter((m) => {
+    if (activeMailDomain === 'all') return true;
+    return (m.email.split('@')[1] || '').toLowerCase() === activeMailDomain;
+  });
+  if (!items.length) {
     list.innerHTML = '<p class="muted">No mailboxes assigned to your account yet.</p>';
     return;
   }
-  for (const m of data.mailboxes) {
-    const card = document.createElement('div');
-    card.className = 'entity-card';
-    card.innerHTML = `<strong>${m.email}</strong><p class="muted">${m.display_name || 'No display name'} · created ${(m.created_at || '').slice(0, 10)}</p>`;
-    const row = document.createElement('div');
-    row.className = 'row';
+  const wrap = document.createElement('div');
+  wrap.className = 'mail-table-wrap';
+  const tbl = document.createElement('table');
+  tbl.innerHTML = '<thead><tr><th>Mailbox</th><th>Display Name</th><th>Created</th><th style="text-align:right;">Actions</th></tr></thead><tbody></tbody>';
+  const tbody = tbl.querySelector('tbody');
+  for (const m of items) {
+    const tr = document.createElement('tr');
+    const note = (m.display_name || '—').replace(/^Created via 7DataBin by .+$/, '—');
+    tr.innerHTML = `<td><strong>${m.email}</strong></td><td class="muted mail-note" title="${m.display_name || ''}">${note}</td><td class="muted">${(m.created_at || '').slice(0, 10)}</td><td><div class="row" style="justify-content:flex-end;"></div></td>`;
+    const act = tr.querySelector('td:last-child .row');
     const cp = document.createElement('button');
     cp.className = 'btn sm'; cp.textContent = 'Copy';
     cp.onclick = async () => { await navigator.clipboard.writeText(m.email); toast('Copied ' + m.email); };
@@ -945,10 +1024,24 @@ async function loadMail() {
       try { await api('/web/mail/accounts/' + m.id, { method: 'DELETE' }); toast('Mailbox deleted'); loadMail(); }
       catch (e) { toast(e.message, 'error'); }
     };
-    row.append(cp, pw, del);
-    card.appendChild(row);
-    list.appendChild(card);
+    act.append(cp, pw, del);
+    tbody.appendChild(tr);
   }
+  wrap.appendChild(tbl);
+  list.appendChild(wrap);
+}
+
+async function loadMail() {
+  const data = await api('/web/mail/overview');
+  if (!data.enabled) return;
+  if (data.webmail_url) { $('btn-open-webmail').href = data.webmail_url; $('btn-open-webmail').classList.remove('hidden'); }
+  const domSel = $('mc-domain');
+  domSel.innerHTML = '';
+  for (const d of data.domains) {
+    const opt = document.createElement('option'); opt.value = d.name; opt.textContent = '@' + d.name; domSel.appendChild(opt);
+  }
+  allMailboxes = data.mailboxes || [];
+  renderMailList();
 }
 
 function renderExtensionCards() {
@@ -1074,6 +1167,8 @@ async function loadAdmin() {
   $('adm-st-token').value = cfg.stalwart_api_token || '';
   $('adm-st-webmail').value = cfg.stalwart_webmail_url || '';
   $('adm-st-excl').value = (cfg.stalwart_excluded_domains || []).join(', ');
+  $('adm-ws-php').checked = Boolean(cfg.website_php_enabled);
+  $('adm-ws-php-bin').value = cfg.website_php_bin || 'php-cgi';
 
   adminExts = new Set(cfg.allowed_extensions || []);
   renderExtensionCards();
@@ -1124,25 +1219,26 @@ async function saveAdminSettingsPayload() {
       stalwart_api_url: $('adm-st-url').value.trim(),
       stalwart_api_token: $('adm-st-token').value.trim(),
       stalwart_webmail_url: $('adm-st-webmail').value.trim(),
-      stalwart_excluded_domains: excl
+      stalwart_excluded_domains: excl,
+      website_php_enabled: $('adm-ws-php').checked,
+      website_php_bin: $('adm-ws-php-bin').value.trim() || 'php-cgi'
     })
   });
   toast('Server settings saved live!');
   await boot();
 }
 
-function openPreviewAt(idx) {
-  if (idx < 0 || idx >= allFiles.length) return;
+function openPreviewFile(f, idx = -1, total = 0) {
   previewIndex = idx;
-  const f = allFiles[idx];
   const ext = (f.extension || '').toLowerCase();
   const raw = f.raw_url || (f.url + '?raw=1');
   $('preview-title').textContent = f.original_name;
-  $('preview-meta').textContent = `${fmtBytes(f.size_bytes)} · ${f.view_count} views · ${f.created_at} (${idx + 1}/${allFiles.length})`;
+  const pos = idx >= 0 && total > 0 ? ` (${idx + 1}/${total})` : '';
+  $('preview-meta').textContent = `${fmtBytes(f.size_bytes)} · ${f.view_count} views · ${f.created_at}${pos}`;
   $('preview-open-tab').href = f.url;
   $('preview-dl').href = f.download_url || (f.url + '?download=1');
   $('preview-prev').disabled = idx <= 0;
-  $('preview-next').disabled = idx >= allFiles.length - 1;
+  $('preview-next').disabled = idx < 0 || idx >= total - 1;
   $('preview-copy').onclick = async () => { await navigator.clipboard.writeText(f.url); toast('Link copied!'); };
 
   const body = $('preview-body');
@@ -1160,6 +1256,11 @@ function openPreviewAt(idx) {
     body.appendChild(fr);
   }
   $('preview-modal').classList.remove('hidden');
+}
+
+function openPreviewAt(idx) {
+  if (idx < 0 || idx >= allFiles.length) return;
+  openPreviewFile(allFiles[idx], idx, allFiles.length);
 }
 
 function closePreviewModal() {
@@ -1200,6 +1301,7 @@ async function boot() {
   await loadWebsites();
   if (data.settings.mail_enabled) await loadMail();
   if (me.role === 'admin') await loadAdmin();
+  syncRouteFromLocation();
 }
 
 function setAuthMode(mode) {
@@ -1234,24 +1336,66 @@ $('btn-reroll-key').onclick = async () => {
   me.api_key = res.api_key; $('acct-api-key').textContent = res.api_key; toast('API key rerolled');
 };
 
+let activeAdminSub = 'general';
+
+function activateAdminPane(sub, updateHash = true) {
+  const valid = ['general', 'extensions', 'users', 'maildir', 'audit'];
+  if (!valid.includes(sub)) sub = 'general';
+  if (sub === 'maildir' && $('atab-maildir').classList.contains('hidden')) sub = 'general';
+  activeAdminSub = sub;
+  document.querySelectorAll('[data-apane]').forEach((b) => b.classList.toggle('active', b.dataset.apane === sub));
+  valid.forEach((id) => $('apane-' + id).classList.toggle('hidden', id !== sub));
+  if (updateHash && window.history && window.history.replaceState) {
+    const targetHash = sub === 'general' ? '#admin' : `#admin/${sub}`;
+    if (window.location.hash !== targetHash) window.history.replaceState(null, '', targetHash);
+  }
+}
+
+function activatePane(p, updateHash = true) {
+  if (p === 'settings' || p === 'themes') p = 'account';
+  if (p === 'mail_accounts') p = 'mail';
+  const valid = ['files', 'markdown', 'websites', 'mail', 'account', 'admin'];
+  if (!valid.includes(p)) p = 'files';
+  if (p === 'admin' && $('tab-admin').classList.contains('hidden')) p = 'files';
+  if (p === 'mail' && $('tab-mail').classList.contains('hidden')) p = 'files';
+
+  document.querySelectorAll('[data-pane]').forEach((b) => b.classList.toggle('active', b.dataset.pane === p));
+  valid.forEach((id) => $('pane-' + id).classList.toggle('hidden', id !== p));
+
+  if (updateHash && window.history && window.history.replaceState) {
+    const targetHash = p === 'admin' && activeAdminSub !== 'general' ? `#admin/${activeAdminSub}` : `#${p}`;
+    if (window.location.hash !== targetHash) window.history.replaceState(null, '', targetHash);
+  }
+  if (p === 'admin') loadAdmin();
+  if (p === 'websites') loadWebsites();
+  if (p === 'mail') loadMail();
+  if (p === 'markdown') loadMarkdownLibrary();
+}
+
+function syncRouteFromLocation() {
+  if (!me) return;
+  const rawHash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+  if (rawHash) {
+    const [pane, sub] = rawHash.split('/');
+    activatePane(pane, false);
+    if (pane === 'admin' && sub) activateAdminPane(sub, false);
+    return;
+  }
+  const path = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+  if (path === 'markdown') activatePane('markdown', false);
+  else if (path === 'websites' || path === 'websites.php') activatePane('websites', false);
+  else if (path === 'mail_accounts') activatePane('mail', false);
+  else if (path === 'admin') activatePane('admin', false);
+}
+
+window.addEventListener('hashchange', syncRouteFromLocation);
+
 document.querySelectorAll('[data-pane]').forEach((btn) => {
-  btn.onclick = () => {
-    const p = btn.dataset.pane;
-    document.querySelectorAll('[data-pane]').forEach((b) => b.classList.toggle('active', b === btn));
-    ['files', 'markdown', 'websites', 'mail', 'account', 'admin'].forEach((id) => $('pane-' + id).classList.toggle('hidden', id !== p));
-    if (p === 'admin') loadAdmin();
-    if (p === 'websites') loadWebsites();
-    if (p === 'mail') loadMail();
-    if (p === 'markdown') loadMarkdownLibrary();
-  };
+  btn.onclick = () => activatePane(btn.dataset.pane, true);
 });
 
 document.querySelectorAll('[data-apane]').forEach((btn) => {
-  btn.onclick = () => {
-    const p = btn.dataset.apane;
-    document.querySelectorAll('[data-apane]').forEach((b) => b.classList.toggle('active', b === btn));
-    ['general', 'extensions', 'users', 'maildir', 'audit'].forEach((id) => $('apane-' + id).classList.toggle('hidden', id !== p));
-  };
+  btn.onclick = () => activateAdminPane(btn.dataset.apane, true);
 });
 
 async function uploadFile(file) {

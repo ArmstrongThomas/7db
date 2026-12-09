@@ -1,8 +1,9 @@
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use axum::body::Body;
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use zip::ZipArchive;
 
@@ -68,7 +69,7 @@ fn sanitize_relative_path(raw: &str) -> Option<PathBuf> {
     }
 }
 
-fn is_blocked_asset_path(rel: &Path) -> bool {
+fn is_blocked_asset_path(rel: &Path, allow_php: bool) -> bool {
     for comp in rel.components() {
         if let Component::Normal(s) = comp {
             if let Some(name) = s.to_str() {
@@ -83,12 +84,22 @@ fn is_blocked_asset_path(rel: &Path) -> bool {
         .and_then(|s| s.to_str())
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
-    matches!(ext.as_str(), "php" | "phtml" | "phar" | "env" | "htaccess" | "ini" | "sql" | "key" | "pem")
+    if allow_php && matches!(ext.as_str(), "php" | "phtml") {
+        return false;
+    }
+    matches!(
+        ext.as_str(),
+        "php" | "phtml" | "phar" | "env" | "htaccess" | "ini" | "sql" | "key" | "pem"
+    )
 }
 
 /// Extracts a ZIP archive into `target_dir` safely (replacing existing contents).
 /// Automatically strips a single wrapping root folder if all entries share one.
-pub fn extract_website_zip(zip_bytes: &[u8], target_dir: &Path) -> Result<(i64, i64), String> {
+pub fn extract_website_zip(
+    zip_bytes: &[u8],
+    target_dir: &Path,
+    allow_php: bool,
+) -> Result<(i64, i64), String> {
     let mut archive =
         ZipArchive::new(Cursor::new(zip_bytes)).map_err(|e| format!("Invalid ZIP archive: {e}"))?;
 
@@ -106,7 +117,7 @@ pub fn extract_website_zip(zip_bytes: &[u8], target_dir: &Path) -> Result<(i64, 
         let Some(rel) = sanitize_relative_path(entry.name()) else {
             continue;
         };
-        if is_blocked_asset_path(&rel) {
+        if is_blocked_asset_path(&rel, allow_php) {
             continue;
         }
         let sz = entry.size();
@@ -185,38 +196,238 @@ pub fn extract_website_zip(zip_bytes: &[u8], target_dir: &Path) -> Result<(i64, 
     Ok((written_files, written_bytes))
 }
 
-pub fn serve_site_asset(site_dir: &Path, asset_path: &str) -> Response {
-    let trimmed = asset_path.trim_start_matches('/');
-    let rel = if trimmed.is_empty() {
-        PathBuf::from("index.html")
+pub struct WebsiteRequestContext {
+    pub method: Method,
+    pub uri: Uri,
+    pub headers: HeaderMap,
+    pub body: Vec<u8>,
+}
+
+fn execute_php_cgi(
+    script_path: &Path,
+    site_dir: &Path,
+    php_bin: &str,
+    ctx: &WebsiteRequestContext,
+) -> Response {
+    let bin = if php_bin.trim().is_empty() {
+        "php-cgi"
     } else {
-        match sanitize_relative_path(trimmed) {
-            Some(p) => p,
-            None => return (StatusCode::FORBIDDEN, "Invalid asset path").into_response(),
+        php_bin.trim()
+    };
+    let canonical_script = script_path
+        .canonicalize()
+        .unwrap_or_else(|_| script_path.to_path_buf());
+    let script_str = canonical_script.to_string_lossy().to_string();
+    let query = ctx.uri.query().unwrap_or("");
+    let content_type = ctx
+        .headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let cookie = ctx
+        .headers
+        .get(header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let host = ctx
+        .headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("localhost");
+    let ua = ctx
+        .headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    let mut cmd = Command::new(bin);
+    cmd.current_dir(site_dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("GATEWAY_INTERFACE", "CGI/1.1")
+        .env("REDIRECT_STATUS", "200")
+        .env("SERVER_PROTOCOL", "HTTP/1.1")
+        .env("REQUEST_METHOD", ctx.method.as_str())
+        .env("SCRIPT_FILENAME", &script_str)
+        .env("SCRIPT_NAME", ctx.uri.path())
+        .env("REQUEST_URI", ctx.uri.to_string())
+        .env("QUERY_STRING", query)
+        .env("CONTENT_TYPE", content_type)
+        .env("CONTENT_LENGTH", ctx.body.len().to_string())
+        .env("HTTP_HOST", host)
+        .env("HTTP_COOKIE", cookie)
+        .env("HTTP_USER_AGENT", ua);
+
+    let is_cli_php = Path::new(bin)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(|s| s.eq_ignore_ascii_case("php"))
+        .unwrap_or(false);
+    if is_cli_php {
+        cmd.arg(&canonical_script);
+    }
+
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                format!("Failed to start PHP binary '{bin}': {e}"),
+            )
+                .into_response();
         }
     };
 
-    if is_blocked_asset_path(&rel) {
-        return (StatusCode::FORBIDDEN, "Blocked asset type").into_response();
+    if !ctx.body.is_empty() {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(&ctx.body);
+        }
     }
 
-    let mut candidate = site_dir.join(&rel);
-    if candidate.is_dir() {
-        candidate = candidate.join("index.html");
+    let output = match child.wait_with_output() {
+        Ok(o) => o,
+        Err(e) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                format!("PHP execution failed: {e}"),
+            )
+                .into_response();
+        }
+    };
+
+    let raw = output.stdout;
+    if is_cli_php {
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+            .body(Body::from(raw))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
     }
+
+    // Parse CGI headers separated by \r\n\r\n or \n\n
+    let (hdr_bytes, body_bytes) = if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+        (&raw[..pos], &raw[pos + 4..])
+    } else if let Some(pos) = raw.windows(2).position(|w| w == b"\n\n") {
+        (&raw[..pos], &raw[pos + 2..])
+    } else {
+        (&[][..], &raw[..])
+    };
+
+    let mut status = StatusCode::OK;
+    let mut builder = Response::builder();
+    let mut has_content_type = false;
+
+    for line in String::from_utf8_lossy(hdr_bytes).lines() {
+        if let Some((k, v)) = line.split_once(':') {
+            let key = k.trim();
+            let val = v.trim();
+            if key.eq_ignore_ascii_case("Status") {
+                if let Some(code_str) = val.split_whitespace().next() {
+                    if let Ok(code) = code_str.parse::<u16>() {
+                        if let Ok(sc) = StatusCode::from_u16(code) {
+                            status = sc;
+                        }
+                    }
+                }
+            } else if let (Ok(hn), Ok(hv)) = (
+                HeaderName::from_bytes(key.as_bytes()),
+                HeaderValue::from_str(val),
+            ) {
+                if hn == header::CONTENT_TYPE {
+                    has_content_type = true;
+                }
+                builder = builder.header(hn, hv);
+            }
+        }
+    }
+
+    if !has_content_type {
+        builder = builder.header(header::CONTENT_TYPE, "text/html; charset=utf-8");
+    }
+
+    builder
+        .status(status)
+        .body(Body::from(body_bytes.to_vec()))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+pub fn serve_site_asset(
+    site_dir: &Path,
+    asset_path: &str,
+    allow_php: bool,
+    php_bin: &str,
+    ctx: &WebsiteRequestContext,
+) -> Response {
+    let trimmed = asset_path.trim_start_matches('/');
+    let mut candidate = if trimmed.is_empty() {
+        let html = site_dir.join("index.html");
+        let php = site_dir.join("index.php");
+        if html.is_file() {
+            html
+        } else if allow_php && php.is_file() {
+            php
+        } else {
+            html
+        }
+    } else {
+        let Some(rel) = sanitize_relative_path(trimmed) else {
+            return (StatusCode::FORBIDDEN, "Invalid asset path").into_response();
+        };
+        if is_blocked_asset_path(&rel, allow_php) {
+            return (
+                StatusCode::FORBIDDEN,
+                "Blocked asset type (enable PHP in Admin Settings if serving .php files)",
+            )
+                .into_response();
+        }
+        let mut p = site_dir.join(&rel);
+        if p.is_dir() {
+            let html = p.join("index.html");
+            let php = p.join("index.php");
+            p = if html.is_file() || !allow_php || !php.is_file() {
+                html
+            } else {
+                php
+            };
+        }
+        p
+    };
+
+    if !candidate.is_file() {
+        // Fallback: if someone requested /foo and foo.php exists when allow_php is enabled
+        if allow_php && !trimmed.is_empty() && candidate.extension().is_none() {
+            let with_php = candidate.with_extension("php");
+            if with_php.is_file() {
+                candidate = with_php;
+            }
+        }
+    }
+
     if !candidate.is_file() {
         return (StatusCode::NOT_FOUND, "Asset not found").into_response();
     }
-
-    let Ok(bytes) = std::fs::read(&candidate) else {
-        return (StatusCode::NOT_FOUND, "Asset unreadable").into_response();
-    };
 
     let ext = candidate
         .extension()
         .and_then(|s| s.to_str())
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
+
+    if matches!(ext.as_str(), "php" | "phtml") {
+        if !allow_php {
+            return (
+                StatusCode::FORBIDDEN,
+                "PHP execution is disabled in Admin Settings",
+            )
+                .into_response();
+        }
+        return execute_php_cgi(&candidate, site_dir, php_bin, ctx);
+    }
+
+    let Ok(bytes) = std::fs::read(&candidate) else {
+        return (StatusCode::NOT_FOUND, "Asset unreadable").into_response();
+    };
     let mime = match ext.as_str() {
         "glb" => "model/gltf-binary".to_string(),
         "gltf" => "model/gltf+json".to_string(),

@@ -929,9 +929,10 @@ pub async fn web_publish_website(
         }
     }
 
+    let allow_php = state.db.get_settings().website_php_enabled;
     let target_dir = state.website_path(&slug);
     let (file_count, total_bytes) = tokio::task::spawn_blocking(move || {
-        websites::extract_website_zip(&bytes, &target_dir)
+        websites::extract_website_zip(&bytes, &target_dir, allow_php)
     })
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
@@ -1029,21 +1030,65 @@ pub async fn web_delete_website(
 pub async fn serve_website_root(
     State(state): State<AppState>,
     Path(slug): Path<String>,
+    method: axum::http::Method,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
 ) -> Response {
     if state.db.get_website_by_slug(&slug).is_none() {
         return (StatusCode::NOT_FOUND, "Website not found").into_response();
     }
-    websites::serve_site_asset(&state.website_path(&slug), "")
+    let settings = state.db.get_settings();
+    let site_dir = state.website_path(&slug);
+    let ctx = websites::WebsiteRequestContext {
+        method,
+        uri,
+        headers,
+        body: body.to_vec(),
+    };
+    tokio::task::spawn_blocking(move || {
+        websites::serve_site_asset(
+            &site_dir,
+            "",
+            settings.website_php_enabled,
+            &settings.website_php_bin,
+            &ctx,
+        )
+    })
+    .await
+    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 pub async fn serve_website_asset(
     State(state): State<AppState>,
     Path((slug, asset_path)): Path<(String, String)>,
+    method: axum::http::Method,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
 ) -> Response {
     if state.db.get_website_by_slug(&slug).is_none() {
         return (StatusCode::NOT_FOUND, "Website not found").into_response();
     }
-    websites::serve_site_asset(&state.website_path(&slug), &asset_path)
+    let settings = state.db.get_settings();
+    let site_dir = state.website_path(&slug);
+    let ctx = websites::WebsiteRequestContext {
+        method,
+        uri,
+        headers,
+        body: body.to_vec(),
+    };
+    tokio::task::spawn_blocking(move || {
+        websites::serve_site_asset(
+            &site_dir,
+            &asset_path,
+            settings.website_php_enabled,
+            &settings.website_php_bin,
+            &ctx,
+        )
+    })
+    .await
+    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 // ============================

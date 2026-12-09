@@ -259,13 +259,23 @@ window.addEventListener('DOMContentLoaded', () => {{
   const player = ruffle.createPlayer();
   box.appendChild(player);
   player.load({{ url: '{raw_url}' }});
-  const setMode = (cls, btnId) => {{
-    box.className = cls;
+  const setMode = (mode, syncUrl = true) => {{
+    const norm = mode === 'orig' ? 'original' : (mode === 'fill' || mode === 'original' ? mode : 'fit');
+    box.className = norm === 'original' ? 'orig' : (norm === 'fill' ? 'fill' : '');
+    const btnId = norm === 'original' ? 'mode-orig' : (norm === 'fill' ? 'mode-fill' : 'mode-fit');
     ['mode-fit','mode-orig','mode-fill'].forEach(id => document.getElementById(id).classList.toggle('active', id === btnId));
+    if (syncUrl && window.history && window.history.replaceState) {{
+      const u = new URL(window.location.href);
+      if (norm === 'fit') u.searchParams.delete('view');
+      else u.searchParams.set('view', norm);
+      window.history.replaceState(null, '', u.toString());
+    }}
   }};
-  document.getElementById('mode-fit').onclick = () => setMode('', 'mode-fit');
-  document.getElementById('mode-orig').onclick = () => setMode('orig', 'mode-orig');
-  document.getElementById('mode-fill').onclick = () => setMode('fill', 'mode-fill');
+  const initialView = (new URLSearchParams(window.location.search).get('view') || 'fit').toLowerCase();
+  setMode(initialView, false);
+  document.getElementById('mode-fit').onclick = () => setMode('fit');
+  document.getElementById('mode-orig').onclick = () => setMode('original');
+  document.getElementById('mode-fill').onclick = () => setMode('fill');
   document.getElementById('btn-fs').onclick = () => player.requestFullscreen && player.requestFullscreen();
 }});
 </script>
@@ -276,12 +286,17 @@ window.addEventListener('DOMContentLoaded', () => {{
 fn render_markdown_page(file: &FileRecord, embed: bool) -> String {
     let title = html_escape(&file.original_name);
     let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
-    let controls = r#"<button class="btn active" id="btn-formatted" type="button">Formatted</button>
+    let toc_active = if embed { "" } else { " active" };
+    let controls = format!(
+        r#"<button class="btn{toc_active}" id="btn-toc" type="button" title="Toggle Table of Contents">TOC</button>
+    <button class="btn active" id="btn-formatted" type="button">Formatted</button>
     <button class="btn" id="btn-raw" type="button">Raw</button>
     <button class="btn" id="btn-font-dec" type="button" title="Smaller text">A-</button>
     <button class="btn" id="btn-font-inc" type="button" title="Larger text">A+</button>
-    <button class="btn" id="btn-copy" type="button">Copy</button>"#;
-    let hdr = header_html(file, controls, embed);
+    <button class="btn" id="btn-copy" type="button">Copy</button>"#
+    );
+    let hdr = header_html(file, &controls, embed);
+    let toc_hidden = if embed { " hidden" } else { "" };
 
     format!(
         r#"<!doctype html>
@@ -289,9 +304,23 @@ fn render_markdown_page(file: &FileRecord, embed: bool) -> String {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · Markdown</title>
 <style>{SHARED_CSS}
-main {{ align-items:center; padding:20px 16px; overflow:auto; }}
+main {{ flex-direction:row; align-items:stretch; overflow:hidden; }}
+#toc-panel {{ width:260px; flex-shrink:0; border-right:1px solid var(--border); background:var(--panel); padding:14px 12px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; }}
+#toc-panel.hidden {{ display:none !important; }}
+.toc-title {{ font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); padding:0 6px; }}
+#toc-list {{ list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:2px; }}
+.toc-link {{ display:block; padding:4px 8px; border-radius:6px; color:var(--muted); text-decoration:none; font-size:12.5px; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
+.toc-link:hover {{ background:var(--panel-alt); color:var(--text); }}
+.toc-link.active {{ background:var(--panel-alt); color:var(--accent); font-weight:600; }}
+.toc-l2 {{ padding-left:16px; }}
+.toc-l3 {{ padding-left:26px; font-size:12px; }}
+.toc-l4, .toc-l5, .toc-l6 {{ padding-left:36px; font-size:11.5px; }}
+#doc-scroll {{ flex:1; min-width:0; overflow-y:auto; padding:20px 18px; display:flex; justify-content:center; align-items:flex-start; scroll-behavior:smooth; }}
 .doc {{ width:min(860px, 100%); background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:24px 28px; font-size:15px; line-height:1.7; }}
-.doc h1,.doc h2,.doc h3 {{ margin-top:1.3em; border-bottom:1px solid var(--border); padding-bottom:.25em; }}
+.doc h1,.doc h2,.doc h3,.doc h4,.doc h5,.doc h6 {{ position:relative; scroll-margin-top:18px; }}
+.doc h1,.doc h2,.doc h3 {{ margin-top:1.35em; border-bottom:1px solid var(--border); padding-bottom:.25em; }}
+.heading-anchor {{ opacity:0; margin-left:8px; color:var(--muted); text-decoration:none; font-weight:400; font-size:.82em; transition:opacity .12s ease; }}
+.doc h1:hover .heading-anchor,.doc h2:hover .heading-anchor,.doc h3:hover .heading-anchor,.doc h4:hover .heading-anchor,.doc h5:hover .heading-anchor,.doc h6:hover .heading-anchor,.heading-anchor:focus {{ opacity:1; color:var(--accent); }}
 .doc pre {{ background:#110f0d; padding:14px; border-radius:8px; overflow-x:auto; border:1px solid var(--border); }}
 .doc code {{ background:#110f0d; padding:2px 5px; border-radius:4px; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:.9em; }}
 .doc pre code {{ background:none; padding:0; }}
@@ -302,34 +331,149 @@ main {{ align-items:center; padding:20px 16px; overflow:auto; }}
 .doc th,.doc td {{ border:1px solid var(--border); padding:8px; }}
 #raw-view {{ white-space:pre-wrap; word-break:break-word; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; margin:0; }}
 .hidden {{ display:none !important; }}
+@media (max-width: 820px) {{
+  #toc-panel {{ position:fixed; inset:56px auto 0 0; z-index:40; box-shadow:0 16px 40px rgba(0,0,0,.55); }}
+}}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
 </head><body>
 {hdr}
 <main>
-  <article class="doc">
-    <div id="md-view">Loading Markdown…</div>
-    <pre id="raw-view" class="hidden"></pre>
-  </article>
+  <aside id="toc-panel" class="{toc_hidden}">
+    <div class="toc-title">Table of Contents</div>
+    <ul id="toc-list"></ul>
+  </aside>
+  <div id="doc-scroll">
+    <article class="doc">
+      <div id="md-view">Loading Markdown…</div>
+      <pre id="raw-view" class="hidden"></pre>
+    </article>
+  </div>
 </main>
 <script>
 let rawText = '';
 let fontSize = 15;
+let headings = [];
 const mdView = document.getElementById('md-view');
 const rawView = document.getElementById('raw-view');
 const doc = document.querySelector('.doc');
+const docScroll = document.getElementById('doc-scroll');
+const tocPanel = document.getElementById('toc-panel');
+const tocList = document.getElementById('toc-list');
+const btnToc = document.getElementById('btn-toc');
+
+function slugify(str) {{
+  return (str || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^\w\s-]/g, '')
+    .replace(/[\s_-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'section';
+}}
+
+function scrollToHash() {{
+  const rawHash = window.location.hash.replace(/^#/, '');
+  if (!rawHash) return;
+  const decoded = decodeURIComponent(rawHash);
+  const target = document.getElementById(decoded) || document.getElementById(slugify(decoded));
+  if (target) {{
+    target.scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+  }}
+}}
+
+function buildTocAndAnchors() {{
+  const seen = new Map();
+  headings = Array.from(mdView.querySelectorAll('h1,h2,h3,h4,h5,h6'));
+  tocList.innerHTML = '';
+  if (!headings.length) {{
+    tocPanel.classList.add('hidden');
+    btnToc.classList.remove('active');
+    return;
+  }}
+  for (const h of headings) {{
+    const base = slugify(h.textContent);
+    const count = (seen.get(base) || 0) + 1;
+    seen.set(base, count);
+    const id = count === 1 ? base : `${{base}}-${{count}}`;
+    h.id = id;
+
+    const anchor = document.createElement('a');
+    anchor.className = 'heading-anchor';
+    anchor.href = '#' + id;
+    anchor.title = 'Copy link to section';
+    anchor.textContent = '#';
+    anchor.onclick = (e) => {{
+      e.preventDefault();
+      window.history.replaceState(null, '', '#' + id);
+      h.scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+      if (navigator.clipboard) {{
+        navigator.clipboard.writeText(window.location.href).then(() => {{
+          anchor.textContent = '✓';
+          setTimeout(() => {{ anchor.textContent = '#'; }}, 1200);
+        }}).catch(() => {{}});
+      }}
+    }};
+    h.appendChild(anchor);
+
+    const lvl = Number(h.tagName.slice(1));
+    const li = document.createElement('li');
+    const a = document.createElement('a');
+    a.className = `toc-link toc-l${{lvl}}`;
+    a.href = '#' + id;
+    a.dataset.target = id;
+    a.textContent = h.textContent.replace(/#$/, '').trim();
+    a.onclick = (e) => {{
+      e.preventDefault();
+      window.history.replaceState(null, '', '#' + id);
+      h.scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+      updateActiveToc(id);
+    }};
+    li.appendChild(a);
+    tocList.appendChild(li);
+  }}
+  updateActiveToc(headings[0].id);
+}}
+
+function updateActiveToc(activeId) {{
+  tocList.querySelectorAll('.toc-link').forEach((a) => {{
+    a.classList.toggle('active', a.dataset.target === activeId);
+  }});
+}}
+
+docScroll.addEventListener('scroll', () => {{
+  if (!headings.length) return;
+  const top = docScroll.getBoundingClientRect().top + 48;
+  let current = headings[0].id;
+  for (const h of headings) {{
+    if (h.getBoundingClientRect().top <= top) current = h.id;
+    else break;
+  }}
+  updateActiveToc(current);
+}}, {{ passive: true }});
 
 fetch('{raw_url}').then(r => r.text()).then(text => {{
   rawText = text;
   rawView.textContent = text;
   if (window.marked && window.DOMPurify) {{
     mdView.innerHTML = DOMPurify.sanitize(marked.parse(text));
+    buildTocAndAnchors();
   }} else {{
     mdView.textContent = text;
   }}
+  if ((new URLSearchParams(window.location.search).get('view') || '').toLowerCase() === 'raw') {{
+    document.getElementById('btn-raw').click();
+  }} else {{
+    scrollToHash();
+  }}
 }});
 
+window.addEventListener('hashchange', scrollToHash);
+
+btnToc.onclick = () => {{
+  const hidden = tocPanel.classList.toggle('hidden');
+  btnToc.classList.toggle('active', !hidden);
+}};
 document.getElementById('btn-formatted').onclick = () => {{
   mdView.classList.remove('hidden'); rawView.classList.add('hidden');
   document.getElementById('btn-formatted').classList.add('active');
@@ -342,7 +486,12 @@ document.getElementById('btn-raw').onclick = () => {{
 }};
 document.getElementById('btn-font-dec').onclick = () => {{ fontSize = Math.max(12, fontSize - 1); doc.style.fontSize = fontSize + 'px'; }};
 document.getElementById('btn-font-inc').onclick = () => {{ fontSize = Math.min(24, fontSize + 1); doc.style.fontSize = fontSize + 'px'; }};
-document.getElementById('btn-copy').onclick = () => navigator.clipboard.writeText(rawText);
+document.getElementById('btn-copy').onclick = () => {{
+  navigator.clipboard.writeText(rawText);
+  const b = document.getElementById('btn-copy');
+  b.textContent = 'Copied!';
+  setTimeout(() => {{ b.textContent = 'Copy'; }}, 1200);
+}};
 </script>
 </body></html>"#
     )
