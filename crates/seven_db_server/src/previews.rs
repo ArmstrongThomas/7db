@@ -1,0 +1,577 @@
+use std::fs::File;
+use std::path::Path;
+
+use serde::Serialize;
+use zip::ZipArchive;
+
+use crate::db::FileRecord;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ZipEntryInfo {
+    pub path: String,
+    pub size: u64,
+    pub compressed_size: u64,
+    pub is_dir: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ZipManifest {
+    pub ok: bool,
+    pub count: usize,
+    pub truncated: bool,
+    pub total_uncompressed: u64,
+    pub total_compressed: u64,
+    pub entries: Vec<ZipEntryInfo>,
+}
+
+pub fn build_zip_manifest(path: &Path) -> Result<ZipManifest, String> {
+    let file = File::open(path).map_err(|e| format!("Failed to open archive: {e}"))?;
+    let mut archive = ZipArchive::new(file).map_err(|e| format!("Invalid ZIP archive: {e}"))?;
+
+    let total_entries = archive.len();
+    let max_entries = 2000usize;
+    let truncated = total_entries > max_entries;
+    let limit = total_entries.min(max_entries);
+
+    let mut entries = Vec::with_capacity(limit);
+    let mut total_uncompressed = 0u64;
+    let mut total_compressed = 0u64;
+
+    for i in 0..limit {
+        let entry = archive
+            .by_index(i)
+            .map_err(|e| format!("Failed to read ZIP entry: {e}"))?;
+        let size = entry.size();
+        let compressed_size = entry.compressed_size();
+        total_uncompressed = total_uncompressed.saturating_add(size);
+        total_compressed = total_compressed.saturating_add(compressed_size);
+        entries.push(ZipEntryInfo {
+            path: entry.name().to_string(),
+            size,
+            compressed_size,
+            is_dir: entry.is_dir(),
+        });
+    }
+
+    Ok(ZipManifest {
+        ok: true,
+        count: total_entries,
+        truncated,
+        total_uncompressed,
+        total_compressed,
+        entries,
+    })
+}
+
+pub fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+fn format_size(bytes: i64) -> String {
+    let b = bytes.max(0) as f64;
+    if b >= 1024.0 * 1024.0 * 1024.0 {
+        format!("{:.2} GiB", b / (1024.0 * 1024.0 * 1024.0))
+    } else if b >= 1024.0 * 1024.0 {
+        format!("{:.2} MiB", b / (1024.0 * 1024.0))
+    } else if b >= 1024.0 {
+        format!("{:.1} KiB", b / 1024.0)
+    } else {
+        format!("{} B", bytes.max(0))
+    }
+}
+
+fn is_code_or_text_ext(ext: &str) -> bool {
+    matches!(
+        ext,
+        "txt"
+            | "log"
+            | "ini"
+            | "cfg"
+            | "conf"
+            | "json"
+            | "csv"
+            | "xml"
+            | "yaml"
+            | "yml"
+            | "toml"
+            | "rs"
+            | "ts"
+            | "tsx"
+            | "js"
+            | "jsx"
+            | "py"
+            | "php"
+            | "c"
+            | "cpp"
+            | "h"
+            | "hpp"
+            | "cs"
+            | "go"
+            | "java"
+            | "kt"
+            | "sh"
+            | "bash"
+            | "ps1"
+            | "bat"
+            | "css"
+            | "html"
+            | "htm"
+            | "sql"
+    )
+}
+
+pub fn render_preview_page(file: &FileRecord) -> String {
+    let ext = file.extension.as_str();
+    match ext {
+        "swf" => render_swf_page(file),
+        "md" => render_markdown_page(file),
+        "glb" | "gltf" | "obj" | "stl" | "ply" => render_model_page(file),
+        "zip" => render_zip_page(file),
+        "pdf" => render_pdf_page(file),
+        _ if is_code_or_text_ext(ext) => render_code_page(file),
+        _ => render_media_or_fallback_page(file),
+    }
+}
+
+const SHARED_CSS: &str = r#"
+:root { color-scheme: dark; --bg:#141815; --panel:#1c221e; --panel-alt:#232b26; --border:#313d35; --text:#e8efe9; --muted:#98a89d; --accent:#a6d47d; --accent-ink:#13200d; }
+* { box-sizing:border-box; }
+body { margin:0; min-height:100vh; display:flex; flex-direction:column; background:var(--bg); color:var(--text); font:14px/1.5 system-ui,-apple-system,sans-serif; }
+header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 18px; border-bottom:1px solid var(--border); background:var(--panel); flex-wrap:wrap; }
+h1 { margin:0; font-size:15px; overflow-wrap:anywhere; }
+.meta { color:var(--muted); font-size:12px; }
+.actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.btn { padding:6px 11px; border-radius:7px; text-decoration:none; font:inherit; font-size:13px; font-weight:600; background:var(--panel-alt); color:var(--text); border:1px solid var(--border); cursor:pointer; }
+.btn.primary { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+.btn.active { border-color:var(--accent); color:var(--accent); }
+main { flex:1; display:flex; flex-direction:column; }
+"#;
+
+fn header_html(file: &FileRecord, extra_controls: &str) -> String {
+    let title = html_escape(&file.original_name);
+    let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
+    let dl_url = format!("/{}.{}?download=1", file.slug, file.extension);
+    let size = format_size(file.size_bytes);
+    format!(
+        r#"<header>
+  <div>
+    <h1>{title}</h1>
+    <div class="meta">{size} · {} views · {}</div>
+  </div>
+  <div class="actions">
+    {extra_controls}
+    <a class="btn" href="{raw_url}">Raw</a>
+    <a class="btn primary" href="{dl_url}">Download</a>
+  </div>
+</header>"#,
+        file.view_count + 1,
+        html_escape(&file.created_at)
+    )
+}
+
+fn render_swf_page(file: &FileRecord) -> String {
+    let title = html_escape(&file.original_name);
+    let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
+    let controls = r#"<button class="btn active" id="mode-fit" type="button">Fit</button>
+    <button class="btn" id="mode-orig" type="button">Original</button>
+    <button class="btn" id="mode-fill" type="button">Fill</button>
+    <button class="btn" id="btn-fs" type="button">Fullscreen</button>"#;
+    let hdr = header_html(file, controls);
+
+    format!(
+        r#"<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} · Flash Player</title>
+<style>{SHARED_CSS}
+#stage {{ flex:1; display:grid; place-items:center; padding:16px; background:#0d100e; }}
+#player-box {{ width:min(960px, 92vw); height:min(680px, 78vh); display:grid; place-items:center; }}
+#player-box.orig {{ width:auto; height:auto; }}
+#player-box.fill {{ width:96vw; height:84vh; }}
+ruffle-player {{ width:100%; height:100%; border-radius:8px; overflow:hidden; box-shadow:0 12px 36px rgba(0,0,0,.55); }}
+</style>
+<script src="https://unpkg.com/@ruffle-rs/ruffle"></script>
+</head><body>
+{hdr}
+<main id="stage"><div id="player-box"></div></main>
+<script>
+window.addEventListener('DOMContentLoaded', () => {{
+  const box = document.getElementById('player-box');
+  const ruffle = window.RufflePlayer && window.RufflePlayer.newest();
+  if (!ruffle) {{ box.innerHTML = '<p class="meta">Could not load Ruffle player.</p>'; return; }}
+  const player = ruffle.createPlayer();
+  box.appendChild(player);
+  player.load({{ url: '{raw_url}' }});
+  const setMode = (cls, btnId) => {{
+    box.className = cls;
+    ['mode-fit','mode-orig','mode-fill'].forEach(id => document.getElementById(id).classList.toggle('active', id === btnId));
+  }};
+  document.getElementById('mode-fit').onclick = () => setMode('', 'mode-fit');
+  document.getElementById('mode-orig').onclick = () => setMode('orig', 'mode-orig');
+  document.getElementById('mode-fill').onclick = () => setMode('fill', 'mode-fill');
+  document.getElementById('btn-fs').onclick = () => player.requestFullscreen && player.requestFullscreen();
+}});
+</script>
+</body></html>"#
+    )
+}
+
+fn render_markdown_page(file: &FileRecord) -> String {
+    let title = html_escape(&file.original_name);
+    let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
+    let controls = r#"<button class="btn active" id="btn-formatted" type="button">Formatted</button>
+    <button class="btn" id="btn-raw" type="button">Raw</button>
+    <button class="btn" id="btn-font-dec" type="button" title="Smaller text">A-</button>
+    <button class="btn" id="btn-font-inc" type="button" title="Larger text">A+</button>
+    <button class="btn" id="btn-copy" type="button">Copy</button>"#;
+    let hdr = header_html(file, controls);
+
+    format!(
+        r#"<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} · Markdown</title>
+<style>{SHARED_CSS}
+main {{ align-items:center; padding:24px 16px; }}
+.doc {{ width:min(860px, 100%); background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:28px 32px; font-size:15px; line-height:1.7; }}
+.doc h1,.doc h2,.doc h3 {{ margin-top:1.3em; border-bottom:1px solid var(--border); padding-bottom:.25em; }}
+.doc pre {{ background:#0f1310; padding:14px; border-radius:8px; overflow-x:auto; border:1px solid var(--border); }}
+.doc code {{ background:#0f1310; padding:2px 5px; border-radius:4px; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:.9em; }}
+.doc pre code {{ background:none; padding:0; }}
+.doc blockquote {{ margin:1em 0; padding:4px 14px; border-left:3px solid var(--accent); color:var(--muted); }}
+.doc a {{ color:var(--accent); }}
+.doc img {{ max-width:100%; border-radius:6px; }}
+.doc table {{ width:100%; border-collapse:collapse; margin:1em 0; }}
+.doc th,.doc td {{ border:1px solid var(--border); padding:8px; }}
+#raw-view {{ white-space:pre-wrap; word-break:break-word; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; margin:0; }}
+.hidden {{ display:none !important; }}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
+</head><body>
+{hdr}
+<main>
+  <article class="doc">
+    <div id="md-view">Loading Markdown…</div>
+    <pre id="raw-view" class="hidden"></pre>
+  </article>
+</main>
+<script>
+let rawText = '';
+let fontSize = 15;
+const mdView = document.getElementById('md-view');
+const rawView = document.getElementById('raw-view');
+const doc = document.querySelector('.doc');
+
+fetch('{raw_url}').then(r => r.text()).then(text => {{
+  rawText = text;
+  rawView.textContent = text;
+  if (window.marked && window.DOMPurify) {{
+    mdView.innerHTML = DOMPurify.sanitize(marked.parse(text));
+  }} else {{
+    mdView.textContent = text;
+  }}
+}});
+
+document.getElementById('btn-formatted').onclick = () => {{
+  mdView.classList.remove('hidden'); rawView.classList.add('hidden');
+  document.getElementById('btn-formatted').classList.add('active');
+  document.getElementById('btn-raw').classList.remove('active');
+}};
+document.getElementById('btn-raw').onclick = () => {{
+  mdView.classList.add('hidden'); rawView.classList.remove('hidden');
+  document.getElementById('btn-raw').classList.add('active');
+  document.getElementById('btn-formatted').classList.remove('active');
+}};
+document.getElementById('btn-font-dec').onclick = () => {{ fontSize = Math.max(12, fontSize - 1); doc.style.fontSize = fontSize + 'px'; }};
+document.getElementById('btn-font-inc').onclick = () => {{ fontSize = Math.min(24, fontSize + 1); doc.style.fontSize = fontSize + 'px'; }};
+document.getElementById('btn-copy').onclick = () => navigator.clipboard.writeText(rawText);
+</script>
+</body></html>"#
+    )
+}
+
+fn render_model_page(file: &FileRecord) -> String {
+    let title = html_escape(&file.original_name);
+    let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
+    let ext = html_escape(&file.extension);
+    let controls = r#"<button class="btn" id="model-reset" type="button">Reset View</button>"#;
+    let hdr = header_html(file, controls);
+
+    format!(
+        r#"<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} · 3D Viewer</title>
+<style>{SHARED_CSS}
+#model-stage {{ flex:1; position:relative; min-height:70vh; background:#141815; overflow:hidden; }}
+#model-status {{ position:absolute; inset:0; display:grid; place-items:center; color:var(--muted); pointer-events:none; }}
+footer {{ padding:8px 18px; border-top:1px solid var(--border); background:var(--panel); color:var(--muted); font-size:12px; }}
+</style>
+<script type="importmap">{{"imports":{{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}}}</script>
+</head><body>
+{hdr}
+<main id="model-stage"><div id="model-status">Loading 3D model…</div></main>
+<footer>Drag to rotate · Scroll or pinch to zoom · Right-drag to pan</footer>
+<script type="module">
+import * as THREE from 'three';
+import {{ OrbitControls }} from 'three/addons/controls/OrbitControls.js';
+import {{ GLTFLoader }} from 'three/addons/loaders/GLTFLoader.js';
+import {{ OBJLoader }} from 'three/addons/loaders/OBJLoader.js';
+import {{ STLLoader }} from 'three/addons/loaders/STLLoader.js';
+import {{ PLYLoader }} from 'three/addons/loaders/PLYLoader.js';
+
+const stage = document.getElementById('model-stage');
+const status = document.getElementById('model-status');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x141815);
+
+const camera = new THREE.PerspectiveCamera(45, stage.clientWidth / Math.max(1, stage.clientHeight), 0.01, 2000);
+const renderer = new THREE.WebGLRenderer({{ antialias: true }});
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(stage.clientWidth, stage.clientHeight);
+stage.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+const dir1 = new THREE.DirectionalLight(0xffffff, 1.2);
+dir1.position.set(5, 10, 7);
+scene.add(dir1);
+const dir2 = new THREE.DirectionalLight(0xa6d47d, 0.45);
+dir2.position.set(-5, -4, -6);
+scene.add(dir2);
+
+let initialPos = new THREE.Vector3(0, 1.5, 4);
+function frameObject(obj) {{
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  obj.position.sub(center);
+  const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+  const dist = maxDim * 1.8;
+  initialPos.set(dist * 0.7, dist * 0.5, dist);
+  camera.position.copy(initialPos);
+  camera.near = maxDim / 100;
+  camera.far = maxDim * 100;
+  camera.updateProjectionMatrix();
+  controls.target.set(0, 0, 0);
+  controls.update();
+}}
+
+const source = '{raw_url}';
+const fmt = '{ext}';
+const defaultMat = new THREE.MeshStandardMaterial({{ color: 0xc9d6cb, roughness: 0.5, metalness: 0.1 }});
+
+try {{
+  let obj;
+  if (fmt === 'glb' || fmt === 'gltf') {{
+    const gltf = await new GLTFLoader().loadAsync(source);
+    obj = gltf.scene;
+  }} else if (fmt === 'obj') {{
+    obj = await new OBJLoader().loadAsync(source);
+  }} else if (fmt === 'stl') {{
+    const geo = await new STLLoader().loadAsync(source);
+    geo.computeVertexNormals();
+    obj = new THREE.Mesh(geo, defaultMat);
+  }} else if (fmt === 'ply') {{
+    const geo = await new PLYLoader().loadAsync(source);
+    geo.computeVertexNormals();
+    obj = new THREE.Mesh(geo, defaultMat);
+  }}
+  if (obj) {{
+    scene.add(obj);
+    frameObject(obj);
+    status.remove();
+  }}
+}} catch (err) {{
+  status.textContent = 'Failed to load model: ' + err;
+}}
+
+document.getElementById('model-reset').onclick = () => {{
+  camera.position.copy(initialPos);
+  controls.target.set(0, 0, 0);
+  controls.update();
+}};
+
+window.addEventListener('resize', () => {{
+  camera.aspect = stage.clientWidth / Math.max(1, stage.clientHeight);
+  camera.updateProjectionMatrix();
+  renderer.setSize(stage.clientWidth, stage.clientHeight);
+}});
+
+(function animate() {{
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}})();
+</script>
+</body></html>"#
+    )
+}
+
+fn render_zip_page(file: &FileRecord) -> String {
+    let title = html_escape(&file.original_name);
+    let manifest_url = format!("/{}.{}?manifest=1", file.slug, file.extension);
+    let hdr = header_html(file, "");
+
+    format!(
+        r#"<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} · Archive Browser</title>
+<style>{SHARED_CSS}
+main {{ align-items:center; padding:24px 16px; }}
+.box {{ width:min(920px, 100%); background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:18px; display:flex; flex-direction:column; gap:12px; }}
+.top {{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }}
+input {{ background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:7px; padding:7px 10px; font:inherit; width:260px; }}
+table {{ width:100%; border-collapse:collapse; font-size:13px; }}
+th, td {{ text-align:left; padding:7px 10px; border-bottom:1px solid var(--border); }}
+th {{ color:var(--muted); }}
+td.num {{ text-align:right; color:var(--muted); white-space:nowrap; }}
+td.path {{ font-family:ui-monospace,SFMono-Regular,Consolas,monospace; word-break:break-all; }}
+</style>
+</head><body>
+{hdr}
+<main>
+  <div class="box">
+    <div class="top">
+      <div id="zip-summary" class="meta">Reading archive contents…</div>
+      <input id="zip-filter" type="text" placeholder="Filter archive paths…" />
+    </div>
+    <div style="overflow-x:auto;">
+      <table>
+        <thead><tr><th>Path</th><th class="num">Size</th><th class="num">Compressed</th></tr></thead>
+        <tbody id="zip-rows"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+<script>
+const fmt = (n) => n >= 1048576 ? (n/1048576).toFixed(2)+' MiB' : n >= 1024 ? (n/1024).toFixed(1)+' KiB' : n+' B';
+let entries = [];
+function render() {{
+  const q = document.getElementById('zip-filter').value.trim().toLowerCase();
+  const tbody = document.getElementById('zip-rows');
+  tbody.innerHTML = '';
+  for (const e of entries) {{
+    if (q && !e.path.toLowerCase().includes(q)) continue;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td class="path">${{e.is_dir ? '📁 ' : '📄 '}}${{e.path.replace(/</g,'&lt;')}}</td><td class="num">${{e.is_dir ? '—' : fmt(e.size)}}</td><td class="num">${{e.is_dir ? '—' : fmt(e.compressed_size)}}</td>`;
+    tbody.appendChild(tr);
+  }}
+}}
+document.getElementById('zip-filter').oninput = render;
+fetch('{manifest_url}').then(r => r.json()).then(data => {{
+  if (!data.ok) {{ document.getElementById('zip-summary').textContent = data.error || 'Could not read archive.'; return; }}
+  entries = data.entries || [];
+  document.getElementById('zip-summary').textContent = `${{data.count}} entries · ${{fmt(data.total_uncompressed)}} uncompressed (${{fmt(data.total_compressed)}} compressed)${{data.truncated ? ' · showing first 2,000' : ''}}`;
+  render();
+}}).catch(err => {{ document.getElementById('zip-summary').textContent = 'Error: ' + err; }});
+</script>
+</body></html>"#
+    )
+}
+
+fn render_pdf_page(file: &FileRecord) -> String {
+    let title = html_escape(&file.original_name);
+    let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
+    let hdr = header_html(file, "");
+    format!(
+        r#"<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} · PDF</title>
+<style>{SHARED_CSS}
+iframe {{ flex:1; width:100%; border:0; background:#1c221e; }}
+</style>
+</head><body>
+{hdr}
+<main><iframe src="{raw_url}" title="{title}"></iframe></main>
+</body></html>"#
+    )
+}
+
+fn render_code_page(file: &FileRecord) -> String {
+    let title = html_escape(&file.original_name);
+    let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
+    let controls = r#"<button class="btn" id="btn-wrap" type="button">Wrap</button>
+    <button class="btn" id="btn-copy" type="button">Copy</button>"#;
+    let hdr = header_html(file, controls);
+
+    format!(
+        r#"<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title}</title>
+<style>{SHARED_CSS}
+main {{ padding:16px; align-items:center; }}
+.code-box {{ width:min(1040px, 100%); background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:auto; }}
+pre {{ margin:0; padding:16px 20px; font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace; white-space:pre; }}
+pre.wrap {{ white-space:pre-wrap; word-break:break-word; }}
+</style>
+</head><body>
+{hdr}
+<main><div class="code-box"><pre id="code">Loading…</pre></div></main>
+<script>
+const pre = document.getElementById('code');
+let text = '';
+fetch('{raw_url}').then(r => r.text()).then(t => {{ text = t; pre.textContent = t; }});
+document.getElementById('btn-wrap').onclick = (e) => {{
+  const wrapped = pre.classList.toggle('wrap');
+  e.target.classList.toggle('active', wrapped);
+}};
+document.getElementById('btn-copy').onclick = () => navigator.clipboard.writeText(text);
+</script>
+</body></html>"#
+    )
+}
+
+fn render_media_or_fallback_page(file: &FileRecord) -> String {
+    let title = html_escape(&file.original_name);
+    let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
+    let dl_url = format!("/{}.{}?download=1", file.slug, file.extension);
+    let hdr = header_html(file, "");
+
+    let media = if file.mime_type.starts_with("image/") && file.extension != "svg" {
+        format!(
+            r#"<img id="img-preview" src="{raw_url}" alt="{title}" title="Click to toggle 100% zoom" />"#
+        )
+    } else if file.mime_type.starts_with("video/") {
+        format!(r#"<video src="{raw_url}" controls playsinline preload="metadata"></video>"#)
+    } else if file.mime_type.starts_with("audio/") {
+        format!(r#"<audio src="{raw_url}" controls preload="metadata" style="width:min(540px,90vw);"></audio>"#)
+    } else {
+        format!(
+            r#"<div class="doc-card"><p>Preview not embedded for <code>.{}</code> files.</p><a class="btn primary" href="{dl_url}">Download {title}</a></div>"#,
+            html_escape(&file.extension)
+        )
+    };
+
+    format!(
+        r#"<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title}</title>
+<style>{SHARED_CSS}
+main {{ align-items:center; justify-content:center; padding:24px; }}
+img, video {{ max-width:94vw; max-height:82vh; border-radius:8px; box-shadow:0 12px 36px rgba(0,0,0,.45); }}
+img {{ cursor:zoom-in; }}
+img.zoomed {{ max-width:none; max-height:none; cursor:zoom-out; }}
+.doc-card {{ padding:28px; border-radius:10px; border:1px solid var(--border); background:var(--panel); text-align:center; }}
+</style>
+</head><body>
+{hdr}
+<main>{media}</main>
+<script>
+const img = document.getElementById('img-preview');
+if (img) img.onclick = () => img.classList.toggle('zoomed');
+</script>
+</body></html>"#
+    )
+}

@@ -45,6 +45,7 @@ pub fn default_extensions() -> Vec<String> {
         "txt", "md", "pdf", "json", "csv", "log", "xml", "yaml", "yml", // docs/text
         "zip", "tar", "gz", "7z", "rar", // archives
         "glb", "gltf", "obj", "stl", "ply", // 3D models
+        "swf", // Flash (Ruffle)
     ]
     .into_iter()
     .map(String::from)

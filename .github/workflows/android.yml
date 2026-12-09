@@ -47,13 +47,13 @@ jobs:
           npm --prefix ui run build
 
       - name: Initialize Tauri Android project
-        run: npm --prefix ui run tauri android init -- --ci
+        run: ./ui/node_modules/.bin/tauri android init --ci
 
       - name: Inject Android ACTION_SEND share-sheet handler
         run: python3 scripts/patch_android_share.py
 
       - name: Build Android APK (aarch64)
-        run: npm --prefix ui run tauri android build -- --apk --target aarch64 --debug
+        run: ./ui/node_modules/.bin/tauri android build --apk --target aarch64 --debug
 
       - name: Collect APK artifact
         run: |

@@ -1,5 +1,6 @@
 pub mod api;
 pub mod db;
+pub mod previews;
 pub mod web_ui;
 
 use axum::extract::DefaultBodyLimit;
@@ -149,5 +150,101 @@ mod tests {
         )
         .unwrap();
         assert!(hist_body.contains("shot.png"));
+    }
+
+    #[tokio::test]
+    async fn rich_previews_zip_manifest_and_byte_range() {
+        let (app, state, _dir) = test_app();
+        let user = state.db.create_user("owner@example.com", "secret123").unwrap();
+
+        // 1. SWF -> Ruffle player HTML
+        let (swf_rec, _) = state
+            .validate_and_store_upload(&user, "game.swf", b"FWS0000")
+            .unwrap();
+        let swf_req = Request::builder()
+            .uri(format!("/{}.swf", swf_rec.slug))
+            .header(header::ACCEPT, "text/html")
+            .body(Body::empty())
+            .unwrap();
+        let swf_resp = app.clone().oneshot(swf_req).await.unwrap();
+        let swf_html = String::from_utf8(
+            swf_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(swf_html.contains("RufflePlayer"));
+
+        // 2. Markdown -> Formatted/Raw reader HTML
+        let (md_rec, _) = state
+            .validate_and_store_upload(&user, "readme.md", b"# Hello World")
+            .unwrap();
+        let md_req = Request::builder()
+            .uri(format!("/{}.md", md_rec.slug))
+            .header(header::ACCEPT, "text/html")
+            .body(Body::empty())
+            .unwrap();
+        let md_resp = app.clone().oneshot(md_req).await.unwrap();
+        let md_html = String::from_utf8(
+            md_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(md_html.contains("marked.min.js"));
+
+        // 3. 3D model (.glb) -> Three.js viewer HTML
+        let (glb_rec, _) = state
+            .validate_and_store_upload(&user, "cube.glb", b"glTF")
+            .unwrap();
+        let glb_req = Request::builder()
+            .uri(format!("/{}.glb", glb_rec.slug))
+            .header(header::ACCEPT, "text/html")
+            .body(Body::empty())
+            .unwrap();
+        let glb_resp = app.clone().oneshot(glb_req).await.unwrap();
+        let glb_html = String::from_utf8(
+            glb_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(glb_html.contains("GLTFLoader"));
+
+        // 4. ZIP manifest JSON (?manifest=1)
+        let mut zip_buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut zw = zip::ZipWriter::new(&mut zip_buf);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("hello/world.txt", opts).unwrap();
+            std::io::Write::write_all(&mut zw, b"abc123").unwrap();
+            zw.finish().unwrap();
+        }
+        let (zip_rec, _) = state
+            .validate_and_store_upload(&user, "pack.zip", &zip_buf.into_inner())
+            .unwrap();
+        let man_req = Request::builder()
+            .uri(format!("/{}.zip?manifest=1", zip_rec.slug))
+            .body(Body::empty())
+            .unwrap();
+        let man_resp = app.clone().oneshot(man_req).await.unwrap();
+        assert_eq!(man_resp.status(), StatusCode::OK);
+        let man_body = String::from_utf8(
+            man_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(man_body.contains("hello/world.txt"));
+
+        // 5. Byte-range streaming (206 Partial Content)
+        let (vid_rec, _) = state
+            .validate_and_store_upload(&user, "clip.mp4", b"0123456789")
+            .unwrap();
+        let range_req = Request::builder()
+            .uri(format!("/{}.mp4?raw=1", vid_rec.slug))
+            .header(header::RANGE, "bytes=2-5")
+            .body(Body::empty())
+            .unwrap();
+        let range_resp = app.clone().oneshot(range_req).await.unwrap();
+        assert_eq!(range_resp.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            range_resp.headers().get(header::CONTENT_RANGE).unwrap(),
+            "bytes 2-5/10"
+        );
+        let slice = range_resp.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&slice[..], b"2345");
     }
 }

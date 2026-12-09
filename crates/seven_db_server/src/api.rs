@@ -10,6 +10,7 @@ use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use serde::{Deserialize, Serialize};
 
 use crate::db::{random_slug, Database, FileRecord, ServerSettings, UserRecord};
+use crate::previews;
 
 pub const SESSION_COOKIE: &str = "7db_session";
 
@@ -602,6 +603,37 @@ pub async fn admin_update_user(
 pub struct ServeFileQuery {
     pub raw: Option<String>,
     pub download: Option<String>,
+    pub manifest: Option<String>,
+}
+
+fn parse_byte_range(header_val: &str, total_len: u64) -> Option<(u64, u64)> {
+    let spec = header_val.strip_prefix("bytes=")?;
+    let first = spec.split(',').next()?.trim();
+    let (start_str, end_str) = first.split_once('-')?;
+    if total_len == 0 {
+        return None;
+    }
+    if start_str.is_empty() {
+        let suffix: u64 = end_str.parse().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        let start = total_len.saturating_sub(suffix);
+        return Some((start, total_len - 1));
+    }
+    let start: u64 = start_str.parse().ok()?;
+    if start >= total_len {
+        return None;
+    }
+    let end = if end_str.is_empty() {
+        total_len - 1
+    } else {
+        end_str.parse::<u64>().ok()?.min(total_len - 1)
+    };
+    if end < start {
+        return None;
+    }
+    Some((start, end))
 }
 
 pub async fn serve_public_file(
@@ -619,10 +651,31 @@ pub async fn serve_public_file(
         return (StatusCode::NOT_FOUND, "File not found").into_response();
     };
 
+    let disk_path = state.disk_path(&file);
+
+    // ZIP archive manifest JSON (?manifest=1)
+    if q.manifest.as_deref() == Some("1") {
+        if file.extension != "zip" {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": "Manifest is only supported for .zip files." })),
+            )
+                .into_response();
+        }
+        return match tokio::task::spawn_blocking(move || previews::build_zip_manifest(&disk_path)).await {
+            Ok(Ok(manifest)) => Json(manifest).into_response(),
+            Ok(Err(err)) => (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "ok": false, "error": err })),
+            )
+                .into_response(),
+            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        };
+    }
+
     let want_download = q.download.is_some();
     let want_raw = q.raw.is_some() || want_download;
 
-    // Serve raw bytes when ?raw=1, ?download=1, or when requested by non-HTML clients (Discord embeds, <img>, curl)
     let accept = headers
         .get(header::ACCEPT)
         .and_then(|v| v.to_str().ok())
@@ -631,10 +684,9 @@ pub async fn serve_public_file(
 
     if browser_html {
         state.db.increment_view_count(file.id);
-        return Html(render_file_preview_html(&file)).into_response();
+        return Html(previews::render_preview_page(&file)).into_response();
     }
 
-    let disk_path = state.disk_path(&file);
     let Ok(bytes) = tokio::fs::read(&disk_path).await else {
         return (StatusCode::NOT_FOUND, "File missing on disk").into_response();
     };
@@ -643,16 +695,54 @@ pub async fn serve_public_file(
         state.db.increment_view_count(file.id);
     }
 
-    // Prevent active HTML/SVG XSS when served inline
-    let safe_mime = if matches!(file.extension.as_str(), "html" | "htm" | "svg" | "xml") {
-        "text/plain; charset=utf-8"
-    } else {
-        file.mime_type.as_str()
+    // Prevent active HTML/SVG XSS when served inline; serve SWF with application/x-shockwave-flash
+    let safe_mime = match file.extension.as_str() {
+        "html" | "htm" | "svg" | "xml" | "md" => "text/plain; charset=utf-8",
+        "swf" => "application/x-shockwave-flash",
+        "glb" => "model/gltf-binary",
+        "gltf" => "model/gltf+json",
+        _ => file.mime_type.as_str(),
     };
+
+    let total_len = bytes.len() as u64;
+
+    // Support HTTP Byte-Range requests (206 Partial Content) for smooth video/audio seeking
+    if let Some(range_hdr) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+        if let Some((start, end)) = parse_byte_range(range_hdr, total_len) {
+            let slice = bytes[start as usize..=end as usize].to_vec();
+            let content_range = format!("bytes {start}-{end}/{total_len}");
+            let mut resp = Response::builder()
+                .status(StatusCode::PARTIAL_CONTENT)
+                .header(header::CONTENT_TYPE, safe_mime)
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(header::CONTENT_LENGTH, slice.len())
+                .header(header::CONTENT_RANGE, content_range)
+                .header("X-Content-Type-Options", "nosniff");
+            if want_download {
+                let disp = format!(
+                    "attachment; filename=\"{}\"",
+                    file.original_name.replace('"', "_")
+                );
+                if let Ok(val) = HeaderValue::from_str(&disp) {
+                    resp = resp.header(header::CONTENT_DISPOSITION, val);
+                }
+            }
+            return resp
+                .body(Body::from(slice))
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+        }
+        return Response::builder()
+            .status(StatusCode::RANGE_NOT_SATISFIABLE)
+            .header(header::CONTENT_RANGE, format!("bytes */{total_len}"))
+            .body(Body::empty())
+            .unwrap_or_else(|_| StatusCode::RANGE_NOT_SATISFIABLE.into_response());
+    }
 
     let mut resp = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, safe_mime)
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CONTENT_LENGTH, total_len)
         .header("X-Content-Type-Options", "nosniff");
 
     if want_download {
@@ -667,75 +757,4 @@ pub async fn serve_public_file(
 
     resp.body(Body::from(bytes))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
-}
-
-fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
-fn render_file_preview_html(file: &FileRecord) -> String {
-    let title = html_escape(&file.original_name);
-    let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
-    let dl_url = format!("/{}.{}?download=1", file.slug, file.extension);
-    let size_kb = (file.size_bytes as f64 / 1024.0).max(0.1);
-    let size_label = if size_kb >= 1024.0 {
-        format!("{:.2} MiB", size_kb / 1024.0)
-    } else {
-        format!("{size_kb:.1} KiB")
-    };
-
-    let media = if file.mime_type.starts_with("image/") && file.extension != "svg" {
-        format!(r#"<img src="{raw_url}" alt="{title}" />"#)
-    } else if file.mime_type.starts_with("video/") {
-        format!(r#"<video src="{raw_url}" controls playsinline></video>"#)
-    } else if file.mime_type.starts_with("audio/") {
-        format!(r#"<audio src="{raw_url}" controls></audio>"#)
-    } else {
-        format!(
-            r#"<div class="doc-card"><p>Preview not embedded for <code>.{}</code> files.</p><a class="btn" href="{dl_url}">Download {title}</a></div>"#,
-            html_escape(&file.extension)
-        )
-    };
-
-    format!(
-        r#"<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title}</title>
-<style>
-:root {{ color-scheme: dark; background:#141815; color:#e8efe9; font:14px/1.5 system-ui,sans-serif; }}
-body {{ margin:0; min-height:100vh; display:flex; flex-direction:column; }}
-header {{ display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 20px; border-bottom:1px solid #313d35; background:#1c221e; flex-wrap:wrap; }}
-h1 {{ margin:0; font-size:15px; overflow-wrap:anywhere; }}
-.meta {{ color:#98a89d; font-size:12.5px; }}
-.actions {{ display:flex; gap:8px; }}
-.btn {{ padding:6px 12px; border-radius:7px; text-decoration:none; font-weight:600; background:#232b26; color:#e8efe9; border:1px solid #313d35; }}
-.btn.primary {{ background:#a6d47d; color:#13200d; border-color:#a6d47d; }}
-main {{ flex:1; display:grid; place-items:center; padding:24px; }}
-img, video {{ max-width:94vw; max-height:82vh; border-radius:8px; box-shadow:0 12px 36px rgba(0,0,0,.45); }}
-.doc-card {{ padding:28px; border-radius:10px; border:1px solid #313d35; background:#1c221e; text-align:center; }}
-</style>
-</head>
-<body>
-<header>
-  <div>
-    <h1>{title}</h1>
-    <div class="meta">{size_label} · {} views · {}</div>
-  </div>
-  <div class="actions">
-    <a class="btn" href="{raw_url}">Raw</a>
-    <a class="btn primary" href="{dl_url}">Download</a>
-  </div>
-</header>
-<main>{media}</main>
-</body>
-</html>"#,
-        file.view_count + 1,
-        html_escape(&file.created_at)
-    )
 }

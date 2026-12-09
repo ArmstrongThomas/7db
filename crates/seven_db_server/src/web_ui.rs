@@ -64,6 +64,10 @@ table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
 th { color: var(--muted); font-weight: 600; }
 code { background: var(--bg); padding: 2px 6px; border-radius: 5px; font-size: 12px; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.78); display: grid; place-items: center; z-index: 100; padding: 16px; }
+.modal-card { width: min(1080px, 96vw); height: min(760px, 90vh); background: var(--panel); border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.modal-frame { flex: 1; width: 100%; border: 0; background: var(--bg); }
 </style>
 </head>
 <body>
@@ -194,6 +198,19 @@ code { background: var(--bg); padding: 2px 6px; border-radius: 5px; font-size: 1
   </main>
 </div>
 
+<div id="preview-modal" class="modal-backdrop hidden">
+  <div class="modal-card">
+    <div class="modal-head">
+      <strong id="preview-title">Preview</strong>
+      <div class="row">
+        <a id="preview-open-tab" class="btn sm" href="#" target="_blank" rel="noopener">Open in Tab</a>
+        <button id="preview-close" class="btn sm" type="button">Close</button>
+      </div>
+    </div>
+    <iframe id="preview-frame" class="modal-frame" src="about:blank"></iframe>
+  </div>
+</div>
+
 <script>
 const $ = (id) => document.getElementById(id);
 const PRESETS = {
@@ -203,6 +220,7 @@ const PRESETS = {
   Docs: ['txt','md','pdf','json','csv','log','xml','yaml','yml'],
   Archives: ['zip','tar','gz','7z','rar'],
   '3D Models': ['glb','gltf','obj','stl','ply'],
+  Flash: ['swf'],
   Code: ['rs','ts','js','py','php','c','cpp','h','go','sh','ps1','css','html']
 };
 
@@ -254,6 +272,10 @@ function renderFiles() {
     const right = document.createElement('div');
     right.className = 'row';
     if (!f.deleted_at) {
+      const prev = document.createElement('button');
+      prev.className = 'btn sm';
+      prev.textContent = 'Preview';
+      prev.onclick = () => openPreviewModal(f.original_name, f.url);
       const cp = document.createElement('button');
       cp.className = 'btn sm';
       cp.textContent = 'Copy';
@@ -262,7 +284,7 @@ function renderFiles() {
       del.className = 'btn danger sm';
       del.textContent = 'Delete';
       del.onclick = async () => { await api('/web/files/' + f.id + '/delete', { method: 'POST' }); toast('Moved to trash'); loadFiles(); };
-      right.append(cp, del);
+      right.append(prev, cp, del);
     } else {
       const rest = document.createElement('button');
       rest.className = 'btn sm';
@@ -428,6 +450,20 @@ dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove('drag'); if (e.data
 $('file-search').oninput = renderFiles;
 $('show-trash').onchange = loadFiles;
 $('btn-refresh-files').onclick = loadFiles;
+
+function openPreviewModal(name, url) {
+  $('preview-title').textContent = name;
+  $('preview-open-tab').href = url;
+  $('preview-frame').src = url;
+  $('preview-modal').classList.remove('hidden');
+}
+function closePreviewModal() {
+  $('preview-modal').classList.add('hidden');
+  $('preview-frame').src = 'about:blank';
+}
+$('preview-close').onclick = closePreviewModal;
+$('preview-modal').onclick = (e) => { if (e.target === $('preview-modal')) closePreviewModal(); };
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePreviewModal(); });
 
 // Build extension preset toggles
 for (const [label, exts] of Object.entries(PRESETS)) {
