@@ -714,17 +714,10 @@ export class ServerPanelController {
           dlBtn.disabled = true;
           dlBtn.textContent = 'Zipping…';
           try {
-            const bytes = await invoke<number[]>('server_download_website', { slug: s.slug });
-            const blob = new Blob([new Uint8Array(bytes)], { type: 'application/zip' });
-            const blobUrl = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = blobUrl;
-            a.download = `${s.slug}.zip`;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
-            this.toast(`Downloaded ${s.slug}.zip`, 'success');
+            const savedPath = await invoke<string | null>('server_download_website', { slug: s.slug });
+            if (savedPath) {
+              this.toast(`Saved ZIP to ${savedPath}`, 'success');
+            }
           } catch (err) {
             this.toast(String(err), 'error');
           } finally {

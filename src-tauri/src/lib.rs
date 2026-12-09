@@ -306,9 +306,10 @@ async fn server_publish_website(
 
 #[tauri::command]
 async fn server_download_website(
+    app: AppHandle,
     state: State<'_, AppState>,
     slug: String,
-) -> Result<Vec<u8>, String> {
+) -> Result<Option<String>, String> {
     let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
     let api_key = cfg
         .api_key
@@ -317,10 +318,48 @@ async fn server_download_website(
         .ok_or_else(|| "Not signed in".to_string())?;
     let client = ApiClient::with_proxy(&cfg.server_url, cfg.proxy_url.as_deref())
         .map_err(|e| e.to_string())?;
-    client
+    let bytes = client
         .web_download_bytes(api_key, &format!("web/websites/{slug}/download"))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let default_name = format!("{slug}.zip");
+        let picked = tokio::task::spawn_blocking(move || {
+            app.dialog()
+                .file()
+                .set_file_name(&default_name)
+                .add_filter("ZIP Archive", &["zip"])
+                .blocking_save_file()
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        let Some(file_path) = picked else {
+            return Ok(None);
+        };
+        let path = file_path
+            .into_path()
+            .map_err(|e| format!("Invalid save path: {e}"))?;
+        tokio::fs::write(&path, bytes)
+            .await
+            .map_err(|e| format!("Failed writing ZIP: {e}"))?;
+        Ok(Some(path.display().to_string()))
+    }
+
+    #[cfg(not(desktop))]
+    {
+        let dir = app
+            .path()
+            .download_dir()
+            .or_else(|_| app.path().app_data_dir())
+            .map_err(|e| e.to_string())?;
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join(format!("{slug}.zip"));
+        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+        Ok(Some(path.display().to_string()))
+    }
 }
 
 #[tauri::command]
