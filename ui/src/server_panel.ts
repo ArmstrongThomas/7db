@@ -191,6 +191,7 @@ export class ServerPanelController {
   private adminUsers: AdminOverview['users'] = [];
   private adminUsersPage = 1;
   private adminAudit: AdminOverview['audit_events'] = [];
+  private loaded = { files: false, markdown: false, websites: false, mail: false, admin: false };
   private toast: (msg: string, kind?: 'info' | 'success' | 'error') => void;
 
   constructor(toast: (msg: string, kind?: 'info' | 'success' | 'error') => void) {
@@ -275,8 +276,10 @@ export class ServerPanelController {
     el('nav-admin').classList.add('hidden');
   }
 
-  public async loadFiles(): Promise<boolean> {
+  public async loadFiles(force = true): Promise<boolean> {
     if (!this.supported) return false;
+    if (!force && this.loaded.files) return true;
+    this.loaded.files = true;
     const params = new URLSearchParams({
       include_deleted: el<HTMLInputElement>('files-show-trash').checked ? 'true' : 'false',
       search: el<HTMLInputElement>('files-filter').value.trim(),
@@ -305,8 +308,10 @@ export class ServerPanelController {
     return true;
   }
 
-  public async loadMarkdownLibrary(): Promise<void> {
+  public async loadMarkdownLibrary(force = false): Promise<void> {
     if (!this.supported) return;
+    if (!force && this.loaded.markdown) return;
+    this.loaded.markdown = true;
     const res = await webReq<PaginatedFilesResponse | ServerFile[]>(
       'GET',
       'web/files?type=markdown&limit=100&page=1',
@@ -660,8 +665,10 @@ export class ServerPanelController {
     }
   }
 
-  public async loadWebsites(): Promise<void> {
+  public async loadWebsites(force = false): Promise<void> {
     if (!this.supported) return;
+    if (!force && this.loaded.websites) return;
+    this.loaded.websites = true;
     const list = el('nat-website-list');
     try {
       const sites = await webReq<WebsiteWithUrl[]>('GET', 'web/websites');
@@ -700,7 +707,17 @@ export class ServerPanelController {
         const badge = document.createElement('span');
         badge.className = 'site-thumb-badge';
         badge.textContent = `/${s.slug}/`;
-        thumb.append(iframe, badge);
+        const refThumb = document.createElement('button');
+        refThumb.type = 'button';
+        refThumb.className = 'site-thumb-refresh';
+        refThumb.title = 'Refresh website thumbnail';
+        refThumb.textContent = '↻';
+        refThumb.onclick = (e) => {
+          e.stopPropagation();
+          const sep = s.url.includes('?') ? '&' : '?';
+          iframe.src = `${s.url}${sep}_t=${Date.now()}`;
+        };
+        thumb.append(iframe, refThumb, badge);
         thumb.onclick = () =>
           this.openPreviewFile({
             id: 0,
@@ -775,7 +792,7 @@ export class ServerPanelController {
               new_slug: next,
             });
             this.toast('Website renamed.', 'success');
-            await this.loadWebsites();
+            await this.loadWebsites(true);
           } catch (err) {
             this.toast(String(err), 'error');
           }
@@ -789,7 +806,7 @@ export class ServerPanelController {
           if (!window.confirm(`Delete website ${s.slug}?`)) return;
           await webReq('DELETE', `web/websites/${encodeURIComponent(s.slug)}`);
           this.toast('Website deleted.', 'info');
-          await this.loadWebsites();
+          await this.loadWebsites(true);
         };
 
         actions.append(openBtn, dlBtn, copyBtn, renBtn, delBtn);
@@ -803,8 +820,10 @@ export class ServerPanelController {
     }
   }
 
-  public async loadMail(): Promise<void> {
+  public async loadMail(force = false): Promise<void> {
     if (!this.supported || !this.mailEnabled) return;
+    if (!force && this.loaded.mail) return;
+    this.loaded.mail = true;
     try {
       const data = await webReq<MailOverview>('GET', 'web/mail/overview');
       this.webmailUrl = data.webmail_url || '';
@@ -868,7 +887,7 @@ export class ServerPanelController {
           try {
             await webReq('DELETE', `web/mail/accounts/${m.id}`);
             this.toast('Mailbox deleted.', 'info');
-            await this.loadMail();
+            await this.loadMail(true);
           } catch (err) {
             this.toast(String(err), 'error');
           }
@@ -981,7 +1000,7 @@ export class ServerPanelController {
           role: u.role === 'admin' ? 'user' : 'admin',
         });
         this.toast('Updated role.', 'success');
-        await this.loadAdmin();
+        await this.loadAdmin(true);
       };
 
       const banBtn = document.createElement('button');
@@ -992,7 +1011,7 @@ export class ServerPanelController {
         try {
           await webReq('PATCH', `web/admin/users/${u.id}`, { is_banned: !u.is_banned });
           this.toast('Updated user status.', 'info');
-          await this.loadAdmin();
+          await this.loadAdmin(true);
         } catch (err) {
           this.toast(String(err), 'error');
         }
@@ -1074,11 +1093,13 @@ export class ServerPanelController {
     });
     this.toast('Server settings saved live!', 'success');
     await this.detectCapabilities();
-    await this.loadAdmin();
+    await this.loadAdmin(true);
   }
 
-  public async loadAdmin(): Promise<void> {
+  public async loadAdmin(force = false): Promise<void> {
     if (!this.supported || !this.isAdmin) return;
+    if (!force && this.loaded.admin) return;
+    this.loaded.admin = true;
     try {
       const data = await webReq<AdminOverview>('GET', 'web/admin/overview');
       const s = data.stats;
@@ -1219,9 +1240,9 @@ export class ServerPanelController {
         this.openPreviewAt(this.previewIndex + 1);
     });
 
-    el('btn-refresh-md').onclick = () => void this.loadMarkdownLibrary();
-    el('btn-refresh-websites').onclick = () => void this.loadWebsites();
-    el('btn-refresh-mail').onclick = () => void this.loadMail();
+    el('btn-refresh-md').onclick = () => void this.loadMarkdownLibrary(true);
+    el('btn-refresh-websites').onclick = () => void this.loadWebsites(true);
+    el('btn-refresh-mail').onclick = () => void this.loadMail(true);
     el('btn-nat-webmail').onclick = () => {
       if (this.webmailUrl) void openUrl(this.webmailUrl);
     };
@@ -1257,8 +1278,8 @@ export class ServerPanelController {
           this.toast(`Published: ${res.url}`, 'success');
         }
         el('nat-md-modal').classList.add('hidden');
-        if (this.editingIsPlainText) await this.loadFiles();
-        else await this.loadMarkdownLibrary();
+        if (this.editingIsPlainText) await this.loadFiles(true);
+        else await this.loadMarkdownLibrary(true);
       } catch (err) {
         this.toast(String(err), 'error');
       }
@@ -1288,7 +1309,7 @@ export class ServerPanelController {
         el<HTMLInputElement>('nat-ws-title').value = '';
         input.value = '';
         el('nat-ws-modal').classList.add('hidden');
-        await this.loadWebsites();
+        await this.loadWebsites(true);
       } catch (err) {
         this.toast(String(err), 'error');
       }
@@ -1314,7 +1335,7 @@ export class ServerPanelController {
         el<HTMLInputElement>('nat-mc-display').value = '';
         el<HTMLInputElement>('nat-mc-pass').value = '';
         el('nat-mail-modal').classList.add('hidden');
-        await this.loadMail();
+        await this.loadMail(true);
       } catch (err) {
         this.toast(String(err), 'error');
       }

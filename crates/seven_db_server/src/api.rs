@@ -1831,11 +1831,19 @@ pub async fn serve_public_file(
             .unwrap_or_else(|_| StatusCode::RANGE_NOT_SATISFIABLE.into_response());
     }
 
+    let is_editable = file.extension == "md" || previews::is_code_or_text_ext(&file.extension);
+    let cache_ctrl = if is_editable || want_download {
+        "no-cache"
+    } else {
+        "public, max-age=604800"
+    };
+
     let mut resp = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, safe_mime)
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::CONTENT_LENGTH, total_len)
+        .header(header::CACHE_CONTROL, cache_ctrl)
         .header("X-Content-Type-Options", "nosniff");
 
     if sandbox_csp {

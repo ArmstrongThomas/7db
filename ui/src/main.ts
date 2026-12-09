@@ -132,15 +132,15 @@ function switchTab(target: string): void {
     p.classList.toggle('hidden', p.id !== `pane-${target}`);
   });
   if (target === 'history') {
-    void refreshHistory();
+    void refreshHistory(false);
   } else if (target === 'markdown') {
-    void serverPanel?.loadMarkdownLibrary();
+    void serverPanel?.loadMarkdownLibrary(false);
   } else if (target === 'websites') {
-    void serverPanel?.loadWebsites();
+    void serverPanel?.loadWebsites(false);
   } else if (target === 'mail') {
-    void serverPanel?.loadMail();
+    void serverPanel?.loadMail(false);
   } else if (target === 'admin') {
-    void serverPanel?.loadAdmin();
+    void serverPanel?.loadAdmin(false);
   }
 }
 
@@ -231,10 +231,10 @@ async function refreshTargets(): Promise<void> {
   }
 }
 
-async function refreshHistory(): Promise<void> {
+async function refreshHistory(force = true): Promise<void> {
   if (serverPanel?.supported) {
     try {
-      await serverPanel.loadFiles();
+      await serverPanel.loadFiles(force);
       return;
     } catch {
       // Fall back to legacy /api/hist if server panel call fails

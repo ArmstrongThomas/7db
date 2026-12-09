@@ -187,6 +187,8 @@ code { background: var(--bg); padding: 2px 6px; border-radius: 5px; font-size: 1
 .site-thumb { position: relative; aspect-ratio: 16 / 10; background: #100e0c; overflow: hidden; border-bottom: 1px solid var(--border); cursor: pointer; }
 .site-thumb iframe { position: absolute; top: 0; left: 0; width: 1280px; height: 800px; border: 0; transform: scale(0.25); transform-origin: top left; pointer-events: none; background: #fff; }
 .site-thumb-badge { position: absolute; bottom: 6px; right: 6px; padding: 2px 7px; border-radius: 5px; background: rgba(16, 14, 12, 0.84); border: 1px solid rgba(255, 255, 255, 0.14); color: #f4ede1; font-size: 10.5px; font-weight: 700; }
+.site-thumb-refresh { position: absolute; top: 6px; right: 6px; padding: 2px 7px; border-radius: 5px; background: rgba(16, 14, 12, 0.82); border: 1px solid rgba(255, 255, 255, 0.18); color: #f4ede1; font-size: 11px; font-weight: 700; cursor: pointer; z-index: 2; }
+.site-thumb-refresh:hover { border-color: var(--accent); color: var(--accent); }
 .site-card-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
 .mail-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .mail-chip { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--border); background: var(--bg); color: var(--muted); cursor: pointer; }
@@ -342,7 +344,10 @@ th { color: var(--muted); font-weight: 600; }
           <h2>Hosted Websites</h2>
           <p class="muted">Publish static websites from ZIP packages, served at <code>/&lt;slug&gt;/</code>.</p>
         </div>
-        <button id="btn-open-ws-modal" class="btn primary" type="button">+ Publish Website</button>
+        <div class="row">
+          <button id="btn-refresh-websites" class="btn sm" type="button">Refresh</button>
+          <button id="btn-open-ws-modal" class="btn primary" type="button">+ Publish Website</button>
+        </div>
       </div>
       <div id="website-list" class="card-grid"></div>
     </section>
@@ -936,7 +941,17 @@ async function loadWebsites() {
     const badge = document.createElement('span');
     badge.className = 'site-thumb-badge';
     badge.textContent = `/${s.slug}/`;
-    thumb.append(iframe, badge);
+    const refThumb = document.createElement('button');
+    refThumb.type = 'button';
+    refThumb.className = 'site-thumb-refresh';
+    refThumb.title = 'Refresh website thumbnail';
+    refThumb.textContent = '↻';
+    refThumb.onclick = (e) => {
+      e.stopPropagation();
+      const sep = s.url.includes('?') ? '&' : '?';
+      iframe.src = s.url + sep + '_t=' + Date.now();
+    };
+    thumb.append(iframe, refThumb, badge);
     thumb.onclick = () => openPreviewFile({
       original_name: (s.title || s.slug) + ' (Website)',
       extension: 'html',
@@ -1368,10 +1383,11 @@ async function boot() {
   $('tab-mail').classList.toggle('hidden', !data.settings.mail_enabled);
 
   await loadFiles();
-  await loadMarkdownLibrary();
-  await loadWebsites();
-  if (data.settings.mail_enabled) await loadMail();
-  if (me.role === 'admin') await loadAdmin();
+  loadedTabs.files = true;
+  loadedTabs.markdown = false;
+  loadedTabs.websites = false;
+  loadedTabs.mail = false;
+  loadedTabs.admin = false;
   syncRouteFromLocation();
 }
 
@@ -1408,6 +1424,7 @@ $('btn-reroll-key').onclick = async () => {
 };
 
 let activeAdminSub = 'general';
+const loadedTabs = { files: false, markdown: false, websites: false, mail: false, admin: false };
 
 function activateAdminPane(sub, updateHash = true) {
   const valid = ['general', 'extensions', 'users', 'maildir', 'audit'];
@@ -1437,10 +1454,10 @@ function activatePane(p, updateHash = true) {
     const targetHash = p === 'admin' && activeAdminSub !== 'general' ? `#admin/${activeAdminSub}` : `#${p}`;
     if (window.location.hash !== targetHash) window.history.replaceState(null, '', targetHash);
   }
-  if (p === 'admin') loadAdmin();
-  if (p === 'websites') loadWebsites();
-  if (p === 'mail') loadMail();
-  if (p === 'markdown') loadMarkdownLibrary();
+  if (p === 'admin' && !loadedTabs.admin) { loadedTabs.admin = true; loadAdmin(); }
+  if (p === 'websites' && !loadedTabs.websites) { loadedTabs.websites = true; loadWebsites(); }
+  if (p === 'mail' && !loadedTabs.mail) { loadedTabs.mail = true; loadMail(); }
+  if (p === 'markdown' && !loadedTabs.markdown) { loadedTabs.markdown = true; loadMarkdownLibrary(); }
 }
 
 function syncRouteFromLocation() {
@@ -1537,6 +1554,7 @@ $('btn-md-save').onclick = async () => {
 };
 
 // Website modal
+$('btn-refresh-websites').onclick = () => { loadedTabs.websites = true; loadWebsites(); };
 $('btn-open-ws-modal').onclick = () => { $('ws-slug').value = ''; $('ws-title').value = ''; $('ws-zip').value = ''; $('ws-modal').classList.remove('hidden'); };
 $('btn-ws-close').onclick = () => $('ws-modal').classList.add('hidden');
 $('website-form').onsubmit = async (e) => {
