@@ -18,10 +18,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 || \
-            gh release create "${GITHUB_REF_NAME}" \
+          gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create "${{ github.ref_name }}" \
+              --repo "${{ github.repository }}" \
               --draft \
-              --title "7DataBin ${GITHUB_REF_NAME}" \
+              --title "7DataBin ${{ github.ref_name }}" \
               --notes "Automated cross-platform release built via GitHub Actions (Windows, Linux, Android APK, and Self-Hosted Server)."
 
   publish-tauri:
@@ -109,9 +110,10 @@ jobs:
         run: cp "${{ matrix.bin }}" "${{ matrix.asset }}"
 
       - name: Upload server binary to draft release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${GITHUB_REF_NAME}" "${{ matrix.asset }}" --clobber
+        run: gh release upload "${{ github.ref_name }}" "${{ matrix.asset }}" --repo "${{ github.repository }}" --clobber
 
   publish-android:
     needs: [create-draft]
@@ -166,7 +168,7 @@ jobs:
       - name: Upload APK to draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${GITHUB_REF_NAME}" dist-android/7DataBin-android-arm64.apk --clobber
+        run: gh release upload "${{ github.ref_name }}" dist-android/7DataBin-android-arm64.apk --repo "${{ github.repository }}" --clobber
 
   finalize-release:
     needs: [publish-tauri, publish-server, publish-android]
@@ -176,4 +178,4 @@ jobs:
       - name: Publish GitHub Release once all assets are attached
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "${GITHUB_REF_NAME}" --draft=false
+        run: gh release edit "${{ github.ref_name }}" --repo "${{ github.repository }}" --draft=false
