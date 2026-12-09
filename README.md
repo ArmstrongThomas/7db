@@ -14,11 +14,11 @@ Cross-platform Rust + Tauri v2 capture/upload client **and** a single-binary ope
 # Run workspace tests (client + server)
 cargo test --workspace
 
-# Run desktop app in dev mode
-npm --prefix ui run tauri dev
+# Run desktop app in dev mode (from repo root)
+.\ui\node_modules\.bin\tauri dev
 
-# Build desktop installer
-npm --prefix ui run tauri build
+# Build desktop installer (from repo root)
+.\ui\node_modules\.bin\tauri build
 ```
 
 ## Self-Hosting the Server
@@ -34,11 +34,5 @@ Open `http://localhost:8080` — the **first account registered automatically be
 docker compose up -d
 ```
 
-### Migrating from a Legacy PHP / MySQL 7DataBin Server
-Export your MySQL database with `mysqldump` and run the built-in importer (preserves existing PHP `$2y$` bcrypt password hashes, API keys, short links, view counts, uploaded files, mailboxes, and hosted websites):
-```powershell
-cargo run --release -p seven_db_server -- import --sql dump.sql --uploads-dir /path/to/uploads --websites-dir /path/to/websites
-```
-
 ## Android
-See [docs/ANDROID_SHARE_SETUP.md](docs/ANDROID_SHARE_SETUP.md) or trigger the **Android APK** GitHub Actions workflow to build an installable `arm64` APK with `ACTION_SEND` share-sheet support.
+Download the prebuilt `7DataBin-android-arm64.apk` from [GitHub Releases](https://github.com/ArmstrongThomas/7db/releases), or see [docs/ANDROID_SHARE_SETUP.md](docs/ANDROID_SHARE_SETUP.md) to build locally with `ACTION_SEND` share-sheet support.
