@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>7DataBin</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-badge">7DB</span>
+          <div>
+            <h1>7DataBin</h1>
+            <p id="status-subtitle" class="muted">Cross-platform capture &amp; upload client</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <span id="account-pill" class="pill hidden"></span>
+          <button id="btn-account" class="btn btn-ghost hidden" type="button">My Account</button>
+          <button id="btn-toggle-pause" class="btn btn-ghost hidden" type="button">Pause</button>
+          <button id="btn-signout" class="btn btn-ghost hidden" type="button">Sign Out</button>
+        </div>
+      </header>
+
+      <div id="update-banner" class="update-banner hidden" role="status">
+        <span id="update-banner-text">A new version of 7DataBin is available.</span>
+        <div class="last-upload-actions">
+          <button id="btn-download-update" class="btn btn-primary btn-sm" type="button">Download</button>
+          <button id="btn-dismiss-update" class="btn btn-ghost btn-sm" type="button">Dismiss</button>
+        </div>
+      </div>
+
+      <div id="paused-banner" class="paused-banner hidden" role="status">
+        <span>Uploads and capture hotkeys are currently paused.</span>
+        <button id="btn-resume-uploads" class="btn btn-primary" type="button">Resume</button>
+      </div>
+
+      <div id="activity-bar" class="activity-bar hidden" role="status" aria-live="polite">
+        <div class="activity-row">
+          <span id="activity-text">Uploading…</span>
+          <button id="btn-cancel-upload" class="btn btn-danger btn-sm" type="button">Cancel</button>
+        </div>
+        <div class="progress-track"><div class="progress-fill"></div></div>
+      </div>
+
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <!-- Auth View -->
+      <main id="auth-view" class="panel auth-panel hidden">
+        <div class="tabs">
+          <button id="tab-signin" class="tab active" type="button">Sign In</button>
+          <button id="tab-register" class="tab" type="button">Create Account</button>
+        </div>
+
+        <form id="auth-form" class="form-grid">
+          <label>
+            <span>Server URL</span>
+            <input id="auth-server" type="url" placeholder="https://7db.pw" required />
+          </label>
+          <label>
+            <span>Email</span>
+            <input id="auth-email" type="email" placeholder="you@example.com" required />
+          </label>
+          <label>
+            <span>Password</span>
+            <input id="auth-password" type="password" placeholder="••••••••" minlength="6" required />
+          </label>
+          <label id="reg-key-row" class="hidden">
+            <span>Registration Key</span>
+            <input id="auth-regkey" type="password" placeholder="Server access code" />
+          </label>
+          <button id="auth-submit" class="btn btn-primary" type="submit">Sign In</button>
+        </form>
+      </main>
+
+      <!-- Signed-in Workspace -->
+      <main id="main-view" class="workspace hidden">
+        <nav class="nav-tabs">
+          <button class="nav-tab active" data-pane="capture" type="button">Capture</button>
+          <button class="nav-tab" data-pane="history" type="button">Recent Uploads</button>
+          <button class="nav-tab" data-pane="settings" type="button">Settings</button>
+        </nav>
+
+        <!-- Capture Pane -->
+        <section id="pane-capture" class="pane">
+          <div class="capture-grid">
+            <button id="btn-capture-region" class="capture-card primary-card" type="button">
+              <span class="card-title">Region Snip</span>
+              <span class="card-desc">Drag to select any area across all monitors</span>
+              <kbd id="kbd-region">Ctrl+Shift+4</kbd>
+            </button>
+
+            <button id="btn-capture-fullscreen" class="capture-card" type="button">
+              <span class="card-title">Full Screen</span>
+              <span class="card-desc">Capture selected monitor (or all monitors)</span>
+              <kbd id="kbd-fullscreen">Ctrl+Shift+3</kbd>
+            </button>
+
+            <button id="btn-capture-window" class="capture-card" type="button">
+              <span class="card-title">Window Capture</span>
+              <span class="card-desc">Capture active or chosen window</span>
+              <kbd id="kbd-window">Ctrl+Shift+2</kbd>
+            </button>
+
+            <button id="btn-upload-clipboard" class="capture-card" type="button">
+              <span class="card-title">Upload Clipboard</span>
+              <span class="card-desc">Upload copied file, image, or text</span>
+              <kbd id="kbd-clipboard">Ctrl+Shift+5</kbd>
+            </button>
+          </div>
+
+          <div class="panel target-bar">
+            <div class="target-row">
+              <label class="inline-field">
+                <span>Monitor</span>
+                <select id="select-monitor"></select>
+              </label>
+              <label class="inline-field">
+                <span>Window</span>
+                <select id="select-window"></select>
+              </label>
+              <button id="btn-refresh-targets" class="btn btn-ghost" type="button">Refresh</button>
+            </div>
+          </div>
+
+          <div id="dropzone" class="dropzone" tabindex="0">
+            <input id="file-input" type="file" hidden />
+            <p>
+              <strong>Drop a file here</strong> or
+              <button id="btn-pick-file" class="link-btn" type="button">browse</button>
+              to upload directly
+              <kbd id="kbd-upload-file" class="inline-kbd">Ctrl+Shift+U</kbd>
+            </p>
+          </div>
+
+          <div id="last-upload" class="panel last-upload hidden">
+            <div class="last-upload-info">
+              <span class="muted">Last uploaded URL</span>
+              <a id="last-upload-url" href="#" target="_blank" rel="noopener"></a>
+            </div>
+            <div class="last-upload-actions">
+              <button id="btn-copy-last" class="btn btn-primary" type="button">Copy</button>
+              <button id="btn-open-last" class="btn btn-ghost" type="button">Open</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- History Pane -->
+        <section id="pane-history" class="pane hidden">
+          <div class="pane-head">
+            <h2>Recent Uploads</h2>
+            <button id="btn-refresh-history" class="btn btn-ghost" type="button">Refresh</button>
+          </div>
+          <div id="history-list" class="history-list"></div>
+        </section>
+
+        <!-- Settings Pane -->
+        <section id="pane-settings" class="pane hidden">
+          <form id="settings-form" class="panel form-grid">
+            <div class="two-col">
+              <label>
+                <span>Server URL</span>
+                <input id="set-server" type="url" required />
+              </label>
+              <label>
+                <span>HTTP/SOCKS Proxy (optional)</span>
+                <input id="set-proxy" type="text" placeholder="http://127.0.0.1:8080" />
+              </label>
+            </div>
+
+            <div class="two-col">
+              <label>
+                <span>Capture Format</span>
+                <select id="set-format">
+                  <option value="png">PNG (lossless)</option>
+                  <option value="jpeg">JPEG</option>
+                  <option value="webp">WebP (lossless)</option>
+                </select>
+              </label>
+              <label>
+                <span>JPEG Quality (10–100)</span>
+                <input id="set-quality" type="number" min="10" max="100" />
+              </label>
+            </div>
+
+            <div class="two-col">
+              <label>
+                <span>Upload Sound</span>
+                <select id="set-sound">
+                  <option value="alert">7DataBin Alert (alert.wav)</option>
+                  <option value="classic">Classic Puush (success.wav)</option>
+                  <option value="off">Off</option>
+                </select>
+              </label>
+              <div class="sound-test-wrap">
+                <button id="btn-test-sound" class="btn btn-ghost" type="button">Test Sound</button>
+              </div>
+            </div>
+
+            <div class="three-col">
+              <label>
+                <span>Region Hotkey</span>
+                <input id="set-hk-region" type="text" placeholder="Ctrl+Shift+4" />
+              </label>
+              <label>
+                <span>Fullscreen Hotkey</span>
+                <input id="set-hk-fullscreen" type="text" placeholder="Ctrl+Shift+3" />
+              </label>
+              <label>
+                <span>Window Hotkey</span>
+                <input id="set-hk-window" type="text" placeholder="Ctrl+Shift+2" />
+              </label>
+              <label>
+                <span>Clipboard Hotkey</span>
+                <input id="set-hk-clipboard" type="text" placeholder="Ctrl+Shift+5" />
+              </label>
+              <label>
+                <span>Upload File Hotkey</span>
+                <input id="set-hk-file" type="text" placeholder="Ctrl+Shift+U" />
+              </label>
+              <label>
+                <span>Pause Toggle Hotkey</span>
+                <input id="set-hk-toggle" type="text" placeholder="(optional)" />
+              </label>
+            </div>
+
+            <label class="checkbox-row">
+              <input id="set-copy" type="checkbox" />
+              <span>Copy uploaded URL to clipboard automatically</span>
+            </label>
+            <label class="checkbox-row">
+              <input id="set-open-browser" type="checkbox" />
+              <span>Open uploaded URL in browser automatically</span>
+            </label>
+            <label class="checkbox-row">
+              <input id="set-notify" type="checkbox" />
+              <span>Show desktop notifications</span>
+            </label>
+            <label class="checkbox-row">
+              <input id="set-fullscreen-all" type="checkbox" />
+              <span>Capture all monitors together on Full Screen hotkey</span>
+            </label>
+            <label class="checkbox-row">
+              <input id="set-startup" type="checkbox" />
+              <span>Launch 7DataBin automatically on system startup</span>
+            </label>
+            <label class="checkbox-row">
+              <input id="set-check-updates" type="checkbox" />
+              <span>Check GitHub for updates on startup</span>
+            </label>
+            <label class="checkbox-row">
+              <input id="set-save-local" type="checkbox" />
+              <span>Save a local copy of captured screenshots</span>
+            </label>
+
+            <div class="target-row">
+              <label class="inline-field">
+                <span>Local Save Folder</span>
+                <input id="set-save-dir" type="text" placeholder="Default: Pictures/7DataBin" />
+              </label>
+              <button id="btn-browse-save-dir" class="btn btn-ghost" type="button">Browse…</button>
+            </div>
+
+            <div class="settings-footer">
+              <button class="btn btn-primary" type="submit">Save Settings</button>
+              <button id="btn-check-updates" class="btn btn-ghost" type="button">Check for Updates</button>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

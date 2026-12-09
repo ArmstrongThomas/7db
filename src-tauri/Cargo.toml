@@ -1,0 +1,31 @@
+[package]
+name = "seven_db_app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "seven_db_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+seven_db_core = { path = "../crates/seven_db_core" }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+tokio = { version = "1", features = ["macros", "sync", "time"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+arboard = "3"
+directories = "6"
+rodio = { version = "0.20", default-features = false, features = ["wav", "symphonia-mp3"] }
+seven_db_capture = { path = "../crates/seven_db_capture" }
+tauri-plugin-autostart = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"

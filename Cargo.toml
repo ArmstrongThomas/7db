@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/seven_db_core",
+    "crates/seven_db_capture",
+    "src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
