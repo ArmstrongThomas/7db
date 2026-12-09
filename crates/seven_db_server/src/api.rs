@@ -297,7 +297,22 @@ pub async fn api_delete(
 // Web Session & Dashboard API
 // ============================
 
-fn session_user(state: &AppState, jar: &CookieJar) -> Option<UserRecord> {
+fn session_user(state: &AppState, jar: &CookieJar, headers: &HeaderMap) -> Option<UserRecord> {
+    if let Some(auth) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    {
+        if let Some(token) = auth.strip_prefix("Bearer ").map(str::trim) {
+            if !token.is_empty() {
+                return state.db.authenticate_api_key(token);
+            }
+        }
+    }
+    if let Some(key) = headers.get("x-api-key").and_then(|v| v.to_str().ok()) {
+        if !key.trim().is_empty() {
+            return state.db.authenticate_api_key(key);
+        }
+    }
     let cookie = jar.get(SESSION_COOKIE)?;
     state.db.get_user_by_session(cookie.value())
 }
@@ -327,9 +342,13 @@ pub struct MeResponse {
     pub settings: PublicSettings,
 }
 
-pub async fn web_me(State(state): State<AppState>, jar: CookieJar) -> Json<MeResponse> {
+pub async fn web_me(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    headers: HeaderMap,
+) -> Json<MeResponse> {
     let s = state.db.get_settings();
-    let user = session_user(&state, &jar);
+    let user = session_user(&state, &jar, &headers);
     let mail_enabled = s.mail_enabled();
     Json(MeResponse {
         user,
@@ -354,9 +373,10 @@ pub struct UserPrefsRequest {
 pub async fn web_save_prefs(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Json(req): Json<UserPrefsRequest>,
 ) -> StatusCode {
-    let Some(user) = session_user(&state, &jar) else {
+    let Some(user) = session_user(&state, &jar, &headers) else {
         return StatusCode::UNAUTHORIZED;
     };
     state.db.update_user_prefs(user.id, &req.theme, &req.density);
@@ -452,8 +472,9 @@ pub struct RerollResponse {
 pub async fn web_reroll_key(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
 ) -> Result<Json<RerollResponse>, StatusCode> {
-    let user = session_user(&state, &jar).ok_or(StatusCode::UNAUTHORIZED)?;
+    let user = session_user(&state, &jar, &headers).ok_or(StatusCode::UNAUTHORIZED)?;
     let api_key = state
         .db
         .reroll_api_key(user.id)
@@ -477,9 +498,10 @@ pub struct FileWithUrl {
 pub async fn web_list_files(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Query(q): Query<ListFilesQuery>,
 ) -> Result<Json<Vec<FileWithUrl>>, StatusCode> {
-    let user = session_user(&state, &jar).ok_or(StatusCode::UNAUTHORIZED)?;
+    let user = session_user(&state, &jar, &headers).ok_or(StatusCode::UNAUTHORIZED)?;
     let settings = state.db.get_settings();
     let files = state
         .db
@@ -496,9 +518,10 @@ pub async fn web_list_files(
 pub async fn web_upload(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Result<Json<FileWithUrl>, (StatusCode, String)> {
-    let user = session_user(&state, &jar)
+    let user = session_user(&state, &jar, &headers)
         .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
 
     while let Ok(Some(field)) = multipart.next_field().await {
@@ -518,9 +541,10 @@ pub async fn web_upload(
 pub async fn web_delete_file(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> StatusCode {
-    let Some(user) = session_user(&state, &jar) else {
+    let Some(user) = session_user(&state, &jar, &headers) else {
         return StatusCode::UNAUTHORIZED;
     };
     if state.db.soft_delete_file(id, user.id, user.role == "admin") {
@@ -533,9 +557,10 @@ pub async fn web_delete_file(
 pub async fn web_restore_file(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> StatusCode {
-    let Some(user) = session_user(&state, &jar) else {
+    let Some(user) = session_user(&state, &jar, &headers) else {
         return StatusCode::UNAUTHORIZED;
     };
     if state.db.restore_file(id, user.id, user.role == "admin") {
@@ -548,9 +573,10 @@ pub async fn web_restore_file(
 pub async fn web_purge_file(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> StatusCode {
-    let Some(user) = session_user(&state, &jar) else {
+    let Some(user) = session_user(&state, &jar, &headers) else {
         return StatusCode::UNAUTHORIZED;
     };
     if let Some(file) = state.db.purge_file(id, user.id, user.role == "admin") {
@@ -565,8 +591,12 @@ pub async fn web_purge_file(
 // Admin Panel API (/web/admin/*)
 // ============================
 
-fn require_admin(state: &AppState, jar: &CookieJar) -> Result<UserRecord, StatusCode> {
-    let user = session_user(state, jar).ok_or(StatusCode::UNAUTHORIZED)?;
+fn require_admin(
+    state: &AppState,
+    jar: &CookieJar,
+    headers: &HeaderMap,
+) -> Result<UserRecord, StatusCode> {
+    let user = session_user(state, jar, headers).ok_or(StatusCode::UNAUTHORIZED)?;
     if user.role != "admin" {
         return Err(StatusCode::FORBIDDEN);
     }
@@ -584,8 +614,9 @@ pub struct AdminOverviewResponse {
 pub async fn admin_overview(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
 ) -> Result<Json<AdminOverviewResponse>, StatusCode> {
-    let _admin = require_admin(&state, &jar)?;
+    let _admin = require_admin(&state, &jar, &headers)?;
     Ok(Json(AdminOverviewResponse {
         settings: state.db.get_settings(),
         stats: state.db.get_stats(),
@@ -597,9 +628,11 @@ pub async fn admin_overview(
 pub async fn admin_save_settings(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Json(settings): Json<ServerSettings>,
 ) -> Result<Json<ServerSettings>, (StatusCode, String)> {
-    let admin = require_admin(&state, &jar).map_err(|s| (s, "Admin required".to_string()))?;
+    let admin =
+        require_admin(&state, &jar, &headers).map_err(|s| (s, "Admin required".to_string()))?;
     state
         .db
         .save_settings(&settings)
@@ -623,9 +656,10 @@ pub struct CreateMarkdownRequest {
 pub async fn web_create_markdown(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Json(req): Json<CreateMarkdownRequest>,
 ) -> Result<Json<FileWithUrl>, (StatusCode, String)> {
-    let user = session_user(&state, &jar)
+    let user = session_user(&state, &jar, &headers)
         .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
     if req.content.len() > 1024 * 1024 {
         return Err((
@@ -660,9 +694,10 @@ pub struct MarkdownDocResponse {
 pub async fn web_get_markdown(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<MarkdownDocResponse>, (StatusCode, String)> {
-    let user = session_user(&state, &jar)
+    let user = session_user(&state, &jar, &headers)
         .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
     let file = state
         .db
@@ -696,10 +731,11 @@ pub struct UpdateMarkdownRequest {
 pub async fn web_update_markdown(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(req): Json<UpdateMarkdownRequest>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    let user = session_user(&state, &jar)
+    let user = session_user(&state, &jar, &headers)
         .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
     if req.content.len() > 1024 * 1024 {
         return Err((
@@ -753,8 +789,9 @@ pub struct WebsiteWithUrl {
 pub async fn web_list_websites(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<WebsiteWithUrl>>, StatusCode> {
-    let user = session_user(&state, &jar).ok_or(StatusCode::UNAUTHORIZED)?;
+    let user = session_user(&state, &jar, &headers).ok_or(StatusCode::UNAUTHORIZED)?;
     let settings = state.db.get_settings();
     let sites = state
         .db
@@ -771,9 +808,10 @@ pub async fn web_list_websites(
 pub async fn web_publish_website(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Result<Json<WebsiteWithUrl>, (StatusCode, String)> {
-    let user = session_user(&state, &jar)
+    let user = session_user(&state, &jar, &headers)
         .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
 
     let mut requested_slug = String::new();
@@ -846,10 +884,11 @@ pub struct RenameWebsiteRequest {
 pub async fn web_rename_website(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Path(old_slug): Path<String>,
     Json(req): Json<RenameWebsiteRequest>,
 ) -> Result<Json<WebsiteWithUrl>, (StatusCode, String)> {
-    let user = session_user(&state, &jar)
+    let user = session_user(&state, &jar, &headers)
         .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
     let existing = state
         .db
@@ -892,9 +931,10 @@ pub async fn web_rename_website(
 pub async fn web_delete_website(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Path(slug): Path<String>,
 ) -> StatusCode {
-    let Some(user) = session_user(&state, &jar) else {
+    let Some(user) = session_user(&state, &jar, &headers) else {
         return StatusCode::UNAUTHORIZED;
     };
     if state.db.delete_website(&slug, user.id, user.role == "admin") {
@@ -943,8 +983,9 @@ pub struct MailOverviewResponse {
 pub async fn web_mail_overview(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
 ) -> Result<Json<MailOverviewResponse>, (StatusCode, String)> {
-    let user = session_user(&state, &jar)
+    let user = session_user(&state, &jar, &headers)
         .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
     let settings = state.db.get_settings();
     if !settings.mail_enabled() {
@@ -980,9 +1021,10 @@ pub struct CreateMailRequest {
 pub async fn web_mail_create(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Json(req): Json<CreateMailRequest>,
 ) -> Result<Json<MailAccountRecord>, (StatusCode, String)> {
-    let user = session_user(&state, &jar)
+    let user = session_user(&state, &jar, &headers)
         .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
     let local = req.local_part.trim().to_ascii_lowercase();
     let domain = req.domain.trim().to_ascii_lowercase();
@@ -1041,10 +1083,11 @@ pub struct UpdateMailRequest {
 pub async fn web_mail_update(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(req): Json<UpdateMailRequest>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    let user = session_user(&state, &jar)
+    let user = session_user(&state, &jar, &headers)
         .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
     let rec = state
         .db
@@ -1091,9 +1134,10 @@ pub async fn web_mail_update(
 pub async fn web_mail_delete(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    let user = session_user(&state, &jar)
+    let user = session_user(&state, &jar, &headers)
         .ok_or((StatusCode::UNAUTHORIZED, "Sign in required".to_string()))?;
     let rec = state
         .db
@@ -1132,8 +1176,10 @@ pub struct AdminMailDirectoryResponse {
 pub async fn admin_mail_directory(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
 ) -> Result<Json<AdminMailDirectoryResponse>, (StatusCode, String)> {
-    let _admin = require_admin(&state, &jar).map_err(|s| (s, "Admin required".to_string()))?;
+    let _admin =
+        require_admin(&state, &jar, &headers).map_err(|s| (s, "Admin required".to_string()))?;
     let settings = state.db.get_settings();
     if !settings.mail_enabled() {
         return Ok(Json(AdminMailDirectoryResponse {
@@ -1166,9 +1212,11 @@ pub struct AdminAssignMailRequest {
 pub async fn admin_assign_mail(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Json(req): Json<AdminAssignMailRequest>,
 ) -> Result<Json<MailAccountRecord>, (StatusCode, String)> {
-    let admin = require_admin(&state, &jar).map_err(|s| (s, "Admin required".to_string()))?;
+    let admin =
+        require_admin(&state, &jar, &headers).map_err(|s| (s, "Admin required".to_string()))?;
     let owner = req
         .owner_email
         .as_deref()
@@ -1210,10 +1258,12 @@ pub struct AdminUpdateUserRequest {
 pub async fn admin_update_user(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Path(target_id): Path<i64>,
     Json(req): Json<AdminUpdateUserRequest>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    let admin = require_admin(&state, &jar).map_err(|s| (s, "Admin required".to_string()))?;
+    let admin =
+        require_admin(&state, &jar, &headers).map_err(|s| (s, "Admin required".to_string()))?;
     if admin.id == target_id && req.is_banned == Some(true) {
         return Err((
             StatusCode::BAD_REQUEST,

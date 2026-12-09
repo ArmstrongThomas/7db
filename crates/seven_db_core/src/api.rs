@@ -175,6 +175,92 @@ impl ApiClient {
         let body = resp.text().await?;
         parse_history_response(&body)
     }
+
+    // ---- Full Server Panel API (/web/* via Bearer API key) ----
+
+    pub async fn web_request_str(
+        &self,
+        api_key: &str,
+        method: &str,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value, CoreError> {
+        let m = reqwest::Method::from_bytes(method.trim().to_ascii_uppercase().as_bytes())
+            .map_err(|e| CoreError::UploadFailed(format!("Invalid HTTP method: {e}")))?;
+        self.web_request_json(api_key, m, path, body).await
+    }
+
+    pub async fn web_request_json(
+        &self,
+        api_key: &str,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value, CoreError> {
+        if api_key.trim().is_empty() {
+            return Err(CoreError::MissingApiKey);
+        }
+        let url = self.endpoint(path)?;
+        let mut req = self.http.request(method, url).bearer_auth(api_key.trim());
+        if let Some(json_body) = body {
+            req = req.json(&json_body);
+        }
+        let resp = req.send().await?;
+        let status = resp.status();
+        let text = resp.text().await?;
+        if !status.is_success() {
+            let msg = if text.trim().is_empty() {
+                format!("HTTP {}", status.as_u16())
+            } else {
+                text.trim().to_string()
+            };
+            return Err(CoreError::UploadFailed(msg));
+        }
+        if text.trim().is_empty() {
+            return Ok(serde_json::Value::Null);
+        }
+        serde_json::from_str(&text).map_err(CoreError::Json)
+    }
+
+    pub async fn web_publish_website(
+        &self,
+        api_key: &str,
+        slug: &str,
+        title: &str,
+        zip_filename: &str,
+        zip_bytes: Vec<u8>,
+    ) -> Result<serde_json::Value, CoreError> {
+        if api_key.trim().is_empty() {
+            return Err(CoreError::MissingApiKey);
+        }
+        let url = self.endpoint("web/websites")?;
+        let part = Part::bytes(zip_bytes)
+            .file_name(zip_filename.to_string())
+            .mime_str("application/zip")
+            .map_err(|e| CoreError::UploadFailed(e.to_string()))?;
+        let form = Form::new()
+            .text("slug", slug.to_string())
+            .text("title", title.to_string())
+            .part("zip", part);
+
+        let resp = self
+            .http
+            .post(url)
+            .bearer_auth(api_key.trim())
+            .multipart(form)
+            .send()
+            .await?;
+        let status = resp.status();
+        let text = resp.text().await?;
+        if !status.is_success() {
+            return Err(CoreError::UploadFailed(if text.trim().is_empty() {
+                format!("HTTP {}", status.as_u16())
+            } else {
+                text.trim().to_string()
+            }));
+        }
+        serde_json::from_str(&text).map_err(CoreError::Json)
+    }
 }
 
 pub fn normalize_base_url(raw: &str) -> Result<Url, CoreError> {

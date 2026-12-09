@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { ServerPanelController } from './server_panel';
 
 interface HotkeyConfig {
   region: string;
@@ -85,6 +86,7 @@ let currentConfig: ClientConfig | null = null;
 let authMode: 'signin' | 'register' = 'signin';
 let lastUploadedUrl = '';
 let pendingUpdateUrl = '';
+let serverPanel: ServerPanelController;
 
 const toastEl = el<HTMLDivElement>('toast');
 let toastTimer: number | undefined;
@@ -129,8 +131,14 @@ function switchTab(target: string): void {
   document.querySelectorAll('.pane').forEach((p) => {
     p.classList.toggle('hidden', p.id !== `pane-${target}`);
   });
-  if (target === 'history') {
+  if (target === 'history' || target === 'markdown') {
     void refreshHistory();
+  } else if (target === 'websites') {
+    void serverPanel?.loadWebsites();
+  } else if (target === 'mail') {
+    void serverPanel?.loadMail();
+  } else if (target === 'admin') {
+    void serverPanel?.loadAdmin();
   }
 }
 
@@ -187,7 +195,7 @@ function renderAuthState(cfg: ClientConfig): void {
 
   if (signedIn) {
     void refreshTargets();
-    void refreshHistory();
+    void serverPanel?.detectCapabilities().then(() => refreshHistory());
   }
 }
 
@@ -222,6 +230,14 @@ async function refreshTargets(): Promise<void> {
 }
 
 async function refreshHistory(): Promise<void> {
+  if (serverPanel?.supported) {
+    try {
+      await serverPanel.loadFiles();
+      return;
+    } catch {
+      // Fall back to legacy /api/hist if server panel call fails
+    }
+  }
   const container = el('history-list');
   try {
     const items = await invoke<HistoryItem[]>('fetch_history');
@@ -573,6 +589,7 @@ function wireEvents(): void {
 }
 
 async function init(): Promise<void> {
+  serverPanel = new ServerPanelController(showToast);
   wireEvents();
   await listen<UploadStartedPayload>('upload-started', (event) => {
     setActivity(event.payload.label);

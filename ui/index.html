@@ -79,7 +79,11 @@
       <main id="main-view" class="workspace hidden">
         <nav class="nav-tabs">
           <button class="nav-tab active" data-pane="capture" type="button">Capture</button>
-          <button class="nav-tab" data-pane="history" type="button">Recent Uploads</button>
+          <button class="nav-tab" data-pane="history" type="button">Files</button>
+          <button class="nav-tab server-only hidden" data-pane="markdown" type="button">Markdown</button>
+          <button class="nav-tab server-only hidden" data-pane="websites" type="button">Websites</button>
+          <button id="nav-mail" class="nav-tab hidden" data-pane="mail" type="button">Mail</button>
+          <button id="nav-admin" class="nav-tab hidden" data-pane="admin" type="button">Admin</button>
           <button class="nav-tab" data-pane="settings" type="button">Settings</button>
         </nav>
 
@@ -147,13 +151,142 @@
           </div>
         </section>
 
-        <!-- History Pane -->
+        <!-- History / Files Pane -->
         <section id="pane-history" class="pane hidden">
           <div class="pane-head">
-            <h2>Recent Uploads</h2>
-            <button id="btn-refresh-history" class="btn btn-ghost" type="button">Refresh</button>
+            <h2>Files</h2>
+            <div class="row-actions">
+              <input id="files-filter" type="text" placeholder="Filter files…" class="compact-input hidden" />
+              <label id="files-trash-wrap" class="checkbox-row hidden">
+                <input id="files-show-trash" type="checkbox" />
+                <span>Trash</span>
+              </label>
+              <button id="btn-refresh-history" class="btn btn-ghost" type="button">Refresh</button>
+            </div>
           </div>
           <div id="history-list" class="history-list"></div>
+        </section>
+
+        <!-- Markdown Pane -->
+        <section id="pane-markdown" class="pane hidden">
+          <div class="panel form-grid" style="margin-bottom:12px;">
+            <div class="pane-head" style="margin-bottom:0;">
+              <h2 id="nat-md-heading">Create Markdown Document</h2>
+              <button id="btn-nat-md-new" class="btn btn-ghost btn-sm" type="button">New Draft</button>
+            </div>
+            <div class="target-row">
+              <input id="nat-md-filename" type="text" placeholder="notes.md" style="flex:1;" />
+              <button id="btn-nat-md-save" class="btn btn-primary" type="button">Publish Markdown</button>
+            </div>
+            <textarea id="nat-md-source" class="code-area" placeholder="# Write Markdown here…"></textarea>
+          </div>
+          <div class="pane-head">
+            <h2>Markdown Library</h2>
+            <button id="btn-refresh-md" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+          </div>
+          <div id="nat-md-list" class="history-list"></div>
+        </section>
+
+        <!-- Websites Pane -->
+        <section id="pane-websites" class="pane hidden">
+          <form id="nat-website-form" class="panel form-grid" style="margin-bottom:12px;">
+            <h2 style="margin:0;">Publish or Update Static Website (.zip)</h2>
+            <div class="two-col">
+              <label>
+                <span>Site Slug (optional)</span>
+                <input id="nat-ws-slug" type="text" placeholder="e.g. my-gallery" />
+              </label>
+              <label>
+                <span>Title (optional)</span>
+                <input id="nat-ws-title" type="text" placeholder="My Site" />
+              </label>
+            </div>
+            <label>
+              <span>ZIP Archive</span>
+              <input id="nat-ws-zip" type="file" accept=".zip" required />
+            </label>
+            <div>
+              <button class="btn btn-primary" type="submit">Publish Website</button>
+            </div>
+          </form>
+          <div class="pane-head">
+            <h2>Hosted Websites</h2>
+            <button id="btn-refresh-websites" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+          </div>
+          <div id="nat-website-list" class="history-list"></div>
+        </section>
+
+        <!-- Mail Pane -->
+        <section id="pane-mail" class="pane hidden">
+          <div class="pane-head">
+            <h2>Mailboxes</h2>
+            <div class="row-actions">
+              <button id="btn-nat-webmail" class="btn btn-primary btn-sm hidden" type="button">Open Webmail</button>
+              <button id="btn-refresh-mail" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+            </div>
+          </div>
+          <div id="nat-mail-list" class="history-list" style="margin-bottom:12px;"></div>
+          <form id="nat-mail-form" class="panel form-grid">
+            <h2 style="margin:0;">Create Mailbox</h2>
+            <div class="two-col">
+              <label><span>Local Part (before @)</span><input id="nat-mc-local" type="text" placeholder="alex" required /></label>
+              <label><span>Domain</span><select id="nat-mc-domain" required></select></label>
+              <label><span>Display Name</span><input id="nat-mc-display" type="text" placeholder="Alex" /></label>
+              <label><span>Password (min 8 chars)</span><input id="nat-mc-pass" type="password" minlength="8" required /></label>
+            </div>
+            <div><button class="btn btn-primary" type="submit">Create Mailbox</button></div>
+          </form>
+        </section>
+
+        <!-- Admin Pane -->
+        <section id="pane-admin" class="pane hidden">
+          <div id="nat-admin-stats" class="stats-grid" style="margin-bottom:12px;"></div>
+          <form id="nat-admin-settings-form" class="panel form-grid" style="margin-bottom:12px;">
+            <h2 style="margin:0;">Server Policy &amp; Stalwart Mail</h2>
+            <div class="two-col">
+              <label><span>Site Name</span><input id="nat-adm-site" type="text" required /></label>
+              <label><span>Public Base URL</span><input id="nat-adm-url" type="url" required /></label>
+              <label>
+                <span>Registration Mode</span>
+                <select id="nat-adm-reg-mode">
+                  <option value="open">Open</option>
+                  <option value="key">Registration Key Required</option>
+                  <option value="closed">Closed</option>
+                </select>
+              </label>
+              <label><span>Registration Key</span><input id="nat-adm-reg-key" type="text" /></label>
+              <label><span>Max Upload Size (MiB)</span><input id="nat-adm-max-mb" type="number" min="1" max="2048" required /></label>
+              <label><span>Short Link Length</span><input id="nat-adm-slug-len" type="number" min="4" max="16" required /></label>
+              <label><span>Trash Retention (Days)</span><input id="nat-adm-retention" type="number" min="1" max="3650" required /></label>
+            </div>
+            <label>
+              <span>Allowed File Extensions (comma-separated)</span>
+              <textarea id="nat-adm-exts" class="small-area"></textarea>
+            </label>
+            <div id="nat-ext-presets" class="preset-row"></div>
+            <div class="two-col">
+              <label><span>Stalwart JMAP URL</span><input id="nat-adm-st-url" type="url" placeholder="https://mail.example.com/jmap" /></label>
+              <label><span>Stalwart API Token</span><input id="nat-adm-st-token" type="password" /></label>
+              <label><span>Webmail URL</span><input id="nat-adm-st-webmail" type="url" /></label>
+              <label><span>Excluded Domains</span><input id="nat-adm-st-excl" type="text" placeholder="mail.example.com" /></label>
+            </div>
+            <div><button class="btn btn-primary" type="submit">Save Server Settings</button></div>
+          </form>
+
+          <div class="panel" style="margin-bottom:12px;">
+            <h2 style="margin:0 0 8px;">Users</h2>
+            <div id="nat-admin-users" class="history-list"></div>
+          </div>
+
+          <div id="nat-admin-mail-panel" class="panel hidden" style="margin-bottom:12px;">
+            <h2 style="margin:0 0 8px;">Stalwart Mail Ownership</h2>
+            <div id="nat-admin-mail" class="history-list"></div>
+          </div>
+
+          <div class="panel">
+            <h2 style="margin:0 0 8px;">Recent Audit Log</h2>
+            <div id="nat-admin-audit" class="history-list"></div>
+          </div>
         </section>
 
         <!-- Settings Pane -->

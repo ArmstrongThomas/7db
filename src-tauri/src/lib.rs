@@ -247,6 +247,64 @@ async fn fetch_history(state: State<'_, AppState>) -> Result<Vec<HistoryItem>, S
 }
 
 #[tauri::command]
+async fn server_web_request(
+    state: State<'_, AppState>,
+    method: String,
+    path: String,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let trimmed_path = path.trim_start_matches('/');
+    if !trimmed_path.starts_with("web/") {
+        return Err("Invalid server panel API path".to_string());
+    }
+    let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let api_key = cfg
+        .api_key
+        .as_deref()
+        .filter(|k| !k.trim().is_empty())
+        .ok_or_else(|| "Not signed in".to_string())?;
+    let client = ApiClient::with_proxy(&cfg.server_url, cfg.proxy_url.as_deref())
+        .map_err(|e| e.to_string())?;
+    let res = client
+        .web_request_str(api_key, &method, trimmed_path, body)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // If the user rerolled their API key via the native panel, persist the new key immediately.
+    if trimmed_path == "web/reroll-key" {
+        if let Some(new_key) = res.get("api_key").and_then(|v| v.as_str()) {
+            let mut updated = state.config.lock().map_err(|e| e.to_string())?.clone();
+            updated.api_key = Some(new_key.to_string());
+            let _ = updated.save_default();
+            *state.config.lock().map_err(|e| e.to_string())? = updated;
+        }
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+async fn server_publish_website(
+    state: State<'_, AppState>,
+    slug: String,
+    title: String,
+    zip_filename: String,
+    zip_bytes: Vec<u8>,
+) -> Result<serde_json::Value, String> {
+    let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let api_key = cfg
+        .api_key
+        .as_deref()
+        .filter(|k| !k.trim().is_empty())
+        .ok_or_else(|| "Not signed in".to_string())?;
+    let client = ApiClient::with_proxy(&cfg.server_url, cfg.proxy_url.as_deref())
+        .map_err(|e| e.to_string())?;
+    client
+        .web_publish_website(api_key, &slug, &title, &zip_filename, zip_bytes)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn delete_upload(
     state: State<'_, AppState>,
     file_id: u64,
@@ -895,6 +953,8 @@ pub fn run() {
         sign_out,
         fetch_history,
         delete_upload,
+        server_web_request,
+        server_publish_website,
         upload_file_bytes,
         cancel_active_upload,
         list_monitors_cmd,
@@ -926,6 +986,8 @@ pub fn run() {
         sign_out,
         fetch_history,
         delete_upload,
+        server_web_request,
+        server_publish_website,
         upload_file_bytes,
     ]);
 
