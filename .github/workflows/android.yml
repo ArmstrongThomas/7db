@@ -44,7 +44,9 @@ jobs:
           npm --prefix ui run build
 
       - name: Initialize Tauri Android project
-        run: ./ui/node_modules/.bin/tauri android init --ci
+        run: |
+          ./ui/node_modules/.bin/tauri android init --ci
+          ./ui/node_modules/.bin/tauri icon src-tauri/icons/app-icon.png
 
       - name: Inject Android ACTION_SEND share-sheet handler
         run: python3 scripts/patch_android_share.py

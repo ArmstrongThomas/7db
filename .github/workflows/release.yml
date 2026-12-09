@@ -151,6 +151,7 @@ jobs:
           npm --prefix ui ci
           npm --prefix ui run build
           ./ui/node_modules/.bin/tauri android init --ci
+          ./ui/node_modules/.bin/tauri icon src-tauri/icons/app-icon.png
           python3 scripts/patch_android_share.py
           ./ui/node_modules/.bin/tauri android build --apk --target aarch64
           mkdir -p dist-android
