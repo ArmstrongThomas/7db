@@ -49,14 +49,20 @@ jobs:
       - name: Inject Android ACTION_SEND share-sheet handler
         run: python3 scripts/patch_android_share.py
 
-      - name: Build Android APK (aarch64)
-        run: ./ui/node_modules/.bin/tauri android build --apk --target aarch64 --debug
-
-      - name: Collect APK artifact
+      - name: Build & sign release Android APK (aarch64)
         run: |
+          ./ui/node_modules/.bin/tauri android build --apk --target aarch64
           mkdir -p dist-android
-          find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" -exec cp {} dist-android/7DataBin-android-arm64.apk \;
-          ls -lh dist-android/
+          RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          KEYSTORE="$HOME/.android/debug.keystore"
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$KEYSTORE" ]; then
+            keytool -genkey -v -keystore "$KEYSTORE" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=7DataBin,O=7DataBin,C=US"
+          fi
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$RAW_APK" dist-android/aligned.apk
+          "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android --out dist-android/7DataBin-android-arm64.apk dist-android/aligned.apk
+          ls -lh dist-android/7DataBin-android-arm64.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
