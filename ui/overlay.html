@@ -8,7 +8,31 @@
   </head>
   <body>
     <canvas id="overlay-canvas"></canvas>
-    <div id="hint">Drag to select a region · Esc or right-click to cancel</div>
+
+    <div id="select-bar" class="floating-bar">
+      <span>Drag to select · Hold <kbd>Alt</kbd> to annotate · <kbd>Esc</kbd> to cancel</span>
+      <button id="btn-toggle-annotate" class="pill-btn" type="button">Annotate: Off</button>
+    </div>
+
+    <div id="annotate-stage" class="annotate-stage hidden">
+      <div class="floating-bar annotate-toolbar">
+        <button class="tool-btn active" data-tool="redact" type="button">Redact</button>
+        <button class="tool-btn" data-tool="arrow" type="button">Arrow</button>
+        <button class="tool-btn" data-tool="box" type="button">Box</button>
+        <button class="tool-btn" data-tool="highlight" type="button">Highlight</button>
+        <span class="sep"></span>
+        <button class="swatch active" data-color="#ff5c5c" style="background:#ff5c5c" type="button" title="Red"></button>
+        <button class="swatch" data-color="#a6d47d" style="background:#a6d47d" type="button" title="Green"></button>
+        <button class="swatch" data-color="#ffd166" style="background:#ffd166" type="button" title="Yellow"></button>
+        <button class="swatch" data-color="#4ea8de" style="background:#4ea8de" type="button" title="Blue"></button>
+        <span class="sep"></span>
+        <button id="btn-undo" class="pill-btn" type="button">Undo</button>
+        <button id="btn-upload-annotated" class="pill-btn primary" type="button">Upload (Enter)</button>
+        <button id="btn-cancel-annotated" class="pill-btn" type="button">Cancel</button>
+      </div>
+      <canvas id="annotate-canvas"></canvas>
+    </div>
+
     <script type="module" src="/src/overlay.ts"></script>
   </body>
 </html>

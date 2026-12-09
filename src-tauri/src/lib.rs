@@ -1,6 +1,9 @@
 mod capture_flow;
+#[cfg(desktop)]
+mod context_menu;
 mod sound;
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use seven_db_core::{
@@ -11,11 +14,12 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 #[cfg(desktop)]
 use capture_flow::{
-    cancel_active_upload_flow, cancel_region_flow, capture_fullscreen_flow, capture_window_flow,
-    complete_region_flow, default_save_directory, desktop_list_monitors, desktop_list_windows,
-    ensure_region_overlays, finish_upload_and_notify, pick_and_upload_file_flow,
-    pick_folder_dialog, start_region_flow, upload_clipboard_flow, ActiveUploadState,
-    RegionOverlayState, TRAY_ID,
+    cancel_active_upload_flow, cancel_region_flow, capture_fullscreen_flow,
+    capture_region_for_annotation_flow, capture_window_flow, complete_region_flow,
+    default_save_directory, desktop_list_monitors, desktop_list_windows, ensure_region_overlays,
+    finish_upload_and_notify, pick_and_upload_file_flow, pick_folder_dialog, start_region_flow,
+    upload_annotated_region_flow, upload_clipboard_flow, upload_file_path_flow, ActiveUploadState,
+    AnnotatedCropPayload, RegionOverlayState, TRAY_ID,
 };
 #[cfg(desktop)]
 use seven_db_capture::{MonitorInfo, WindowInfo};
@@ -284,6 +288,9 @@ async fn upload_file_bytes(
     }
     #[cfg(not(desktop))]
     {
+        use tauri_plugin_clipboard_manager::ClipboardExt;
+        use tauri_plugin_opener::OpenerExt;
+
         let api_key = cfg
             .api_key
             .as_deref()
@@ -291,10 +298,18 @@ async fn upload_file_bytes(
             .ok_or_else(|| "Not signed in".to_string())?;
         let client = ApiClient::with_proxy(&cfg.server_url, cfg.proxy_url.as_deref())
             .map_err(|e| e.to_string())?;
-        client
+        let resp = client
             .upload_bytes(api_key, &filename, bytes, mime_type.as_deref())
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        if cfg.copy_url_to_clipboard {
+            let _ = app.clipboard().write_text(resp.url.clone());
+        }
+        if cfg.open_url_in_browser {
+            let _ = app.opener().open_url(&resp.url, None::<&str>);
+        }
+        let _ = app.emit("upload-complete", &resp);
+        Ok(resp)
     }
 }
 
@@ -399,6 +414,51 @@ async fn complete_region_capture(
 
 #[cfg(desktop)]
 #[tauri::command]
+fn get_context_menu_enabled() -> bool {
+    context_menu::is_context_menu_installed()
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn set_context_menu_enabled(enabled: bool) -> Result<bool, String> {
+    context_menu::set_context_menu_installed(enabled)
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn capture_region_for_annotation(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    monitor_id: u32,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+) -> Result<AnnotatedCropPayload, String> {
+    capture_region_for_annotation_flow(app, &state.region_overlays, monitor_id, x, y, width, height)
+        .await
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn upload_annotated_region(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    png_bytes: Vec<u8>,
+) -> Result<UploadResponse, String> {
+    let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
+    upload_annotated_region_flow(
+        app,
+        cfg,
+        &state.region_overlays,
+        &state.active_upload,
+        png_bytes,
+    )
+    .await
+}
+
+#[cfg(desktop)]
+#[tauri::command]
 fn cancel_region_capture(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     cancel_region_flow(&app, &state.region_overlays)
 }
@@ -452,6 +512,34 @@ fn open_my_account_page(app: &AppHandle) {
     let trimmed = base.trim_end_matches('/');
     let url = format!("{trimmed}/dashboard.php");
     let _ = app.opener().open_url(url, None::<&str>);
+}
+
+#[cfg(desktop)]
+fn handle_cli_args(app: &AppHandle, args: &[String]) {
+    let file_paths: Vec<PathBuf> = args
+        .iter()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+        .collect();
+
+    if file_paths.is_empty() {
+        return;
+    }
+
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app_clone.state::<AppState>();
+        let cfg = match state.config.lock() {
+            Ok(g) => g.clone(),
+            Err(_) => return,
+        };
+        for path in file_paths {
+            let _ = upload_file_path_flow(app_clone.clone(), cfg.clone(), &state.active_upload, path)
+                .await;
+        }
+    });
 }
 
 #[cfg(desktop)]
@@ -717,6 +805,17 @@ pub fn run() {
     #[cfg(desktop)]
     {
         builder = builder
+            .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+                let has_files = argv
+                    .iter()
+                    .skip(1)
+                    .any(|a| !a.starts_with('-') && PathBuf::from(a).is_file());
+                if has_files {
+                    handle_cli_args(app, &argv);
+                } else {
+                    show_main_window_tab(app, None);
+                }
+            }))
             .plugin(tauri_plugin_autostart::init(
                 tauri_plugin_autostart::MacosLauncher::LaunchAgent,
                 None,
@@ -746,6 +845,10 @@ pub fn run() {
                 let state = warm_handle.state::<AppState>();
                 let _ = ensure_region_overlays(&warm_handle, &state.region_overlays);
             });
+
+            // Handle any file paths passed on initial launch (e.g. Explorer context menu)
+            let launch_args: Vec<String> = std::env::args().collect();
+            handle_cli_args(&handle, &launch_args);
 
             if initial_config.check_updates_on_startup {
                 let upd_handle = handle.clone();
@@ -800,10 +903,14 @@ pub fn run() {
         capture_window_and_upload,
         start_region_capture,
         complete_region_capture,
+        capture_region_for_annotation,
+        upload_annotated_region,
         cancel_region_capture,
         upload_clipboard,
         pick_and_upload_file,
         pick_save_directory,
+        get_context_menu_enabled,
+        set_context_menu_enabled,
     ]);
 
     #[cfg(not(desktop))]

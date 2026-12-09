@@ -6,6 +6,8 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[cfg(desktop)]
+use base64::Engine;
+#[cfg(desktop)]
 use directories::UserDirs;
 #[cfg(desktop)]
 use serde::Serialize;
@@ -613,6 +615,93 @@ pub async fn complete_region_flow(
 }
 
 #[cfg(desktop)]
+#[derive(Debug, Clone, Serialize)]
+pub struct AnnotatedCropPayload {
+    pub data_url: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[cfg(desktop)]
+pub async fn capture_region_for_annotation_flow(
+    app: AppHandle,
+    overlay_state: &Mutex<RegionOverlayState>,
+    monitor_id: u32,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+) -> Result<AnnotatedCropPayload, String> {
+    // Hide all overlays temporarily so the OS compositor removes the tint
+    let labels = overlay_state
+        .lock()
+        .map(|g| g.overlay_labels.clone())
+        .unwrap_or_default();
+    for label in &labels {
+        if let Some(win) = app.get_webview_window(label) {
+            let _ = win.hide();
+        }
+    }
+
+    tokio::time::sleep(Duration::from_millis(45)).await;
+
+    let frame = tokio::task::spawn_blocking(move || capture_monitor_by_id(monitor_id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+
+    let (png_bytes, out_w, out_h) = tokio::task::spawn_blocking(move || {
+        let cropped = crop_region(&frame.image, x, y, width, height)?;
+        let (w, h) = cropped.dimensions();
+        let bytes = encode_image(&cropped, CaptureFormat::Png, 90)?;
+        Ok::<(Vec<u8>, u32, u32), seven_db_capture::CaptureError>((bytes, w, h))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+
+    let b64 = base64::engine::general_purpose::STANDARD.encode(png_bytes);
+    let data_url = format!("data:image/png;base64,{b64}");
+
+    // Re-show only the active monitor's overlay window for annotation
+    let target_label = overlay_label_for_monitor(monitor_id);
+    if let Some(win) = app.get_webview_window(&target_label) {
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+
+    Ok(AnnotatedCropPayload {
+        data_url,
+        width: out_w,
+        height: out_h,
+    })
+}
+
+#[cfg(desktop)]
+pub async fn upload_annotated_region_flow(
+    app: AppHandle,
+    cfg: ClientConfig,
+    overlay_state: &Mutex<RegionOverlayState>,
+    active_upload: &Mutex<ActiveUploadState>,
+    png_bytes: Vec<u8>,
+) -> Result<UploadResponse, String> {
+    let was_visible = hide_all_overlays(&app, overlay_state);
+    restore_main(&app, was_visible);
+
+    let filename = timestamp_filename("region", CaptureFormat::Png);
+    save_local_capture_if_enabled(&cfg, &filename, &png_bytes);
+    finish_upload_and_notify(
+        &app,
+        &cfg,
+        active_upload,
+        &filename,
+        png_bytes,
+        Some(CaptureFormat::Png.mime_type()),
+    )
+    .await
+}
+
+#[cfg(desktop)]
 pub fn cancel_region_flow(
     app: &AppHandle,
     overlay_state: &Mutex<RegionOverlayState>,
@@ -745,6 +834,35 @@ pub async fn pick_and_upload_file_flow(
     let resp =
         finish_upload_and_notify(&app, &cfg, active_upload, &filename, bytes, None).await?;
     Ok(Some(resp))
+}
+
+#[cfg(desktop)]
+pub async fn upload_file_path_flow(
+    app: AppHandle,
+    cfg: ClientConfig,
+    active_upload: &Mutex<ActiveUploadState>,
+    path: PathBuf,
+) -> Result<UploadResponse, String> {
+    check_uploads_enabled(&app, &cfg)?;
+    if !path.is_file() {
+        let msg = format!("Not a readable file: {}", path.display());
+        notify_error(&app, &cfg, &msg);
+        return Err(msg);
+    }
+    let filename = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "upload.bin".to_string());
+    let bytes = tokio::task::spawn_blocking(move || std::fs::read(&path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| {
+            let msg = format!("Could not read file: {e}");
+            notify_error(&app, &cfg, &msg);
+            msg
+        })?;
+    finish_upload_and_notify(&app, &cfg, active_upload, &filename, bytes, None).await
 }
 
 #[cfg(desktop)]

@@ -512,6 +512,25 @@ function wireEvents(): void {
     }
   };
 
+  el<HTMLInputElement>('set-context-menu').onchange = async (ev) => {
+    const input = ev.currentTarget as HTMLInputElement;
+    try {
+      const state = await invoke<boolean>('set_context_menu_enabled', {
+        enabled: input.checked,
+      });
+      input.checked = state;
+      showToast(
+        state
+          ? 'Added "Upload to 7DataBin" to right-click menu.'
+          : 'Removed right-click menu entry.',
+        'success',
+      );
+    } catch (err) {
+      input.checked = !input.checked;
+      showToast(String(err), 'error');
+    }
+  };
+
   el<HTMLFormElement>('settings-form').onsubmit = async (ev) => {
     ev.preventDefault();
     if (!currentConfig) return;
@@ -580,11 +599,34 @@ async function init(): Promise<void> {
     showUpdateBanner(event.payload);
   });
 
+  // Android ACTION_SEND share-sheet bridge
+  window.addEventListener('android-share', (ev) => {
+    const detail = (ev as CustomEvent<{ filename: string; mimeType?: string; bytes: number[] }>).detail;
+    if (!detail?.bytes?.length) return;
+    void (async () => {
+      try {
+        setActivity(`Uploading ${detail.filename}…`);
+        const resp = await invoke<UploadResponse>('upload_file_bytes', {
+          filename: detail.filename,
+          bytes: detail.bytes,
+          mimeType: detail.mimeType ?? null,
+        });
+        setLastUpload(resp.url);
+        showToast(`Uploaded: ${resp.url}`, 'success');
+      } catch (err) {
+        setActivity(null);
+        showToast(String(err), 'error');
+      }
+    })();
+  });
+
   try {
     const defaultSaveDir = await invoke<string>('get_default_save_dir');
     if (defaultSaveDir) {
       el<HTMLInputElement>('set-save-dir').placeholder = `Default: ${defaultSaveDir}`;
     }
+    const ctxEnabled = await invoke<boolean>('get_context_menu_enabled');
+    el<HTMLInputElement>('set-context-menu').checked = ctxEnabled;
   } catch {
     // Ignore on non-desktop targets
   }
