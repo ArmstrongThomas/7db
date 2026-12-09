@@ -486,6 +486,29 @@ pub async fn web_reroll_key(
 pub struct ListFilesQuery {
     #[serde(default)]
     pub include_deleted: bool,
+    #[serde(default)]
+    pub search: String,
+    #[serde(rename = "type", default = "default_file_type")]
+    pub file_type: String,
+    #[serde(default = "default_sort")]
+    pub sort: String,
+    #[serde(default = "default_page")]
+    pub page: u64,
+    #[serde(default = "default_limit")]
+    pub limit: u64,
+}
+
+fn default_file_type() -> String {
+    "all".to_string()
+}
+fn default_sort() -> String {
+    "newest".to_string()
+}
+fn default_page() -> u64 {
+    1
+}
+fn default_limit() -> u64 {
+    24
 }
 
 #[derive(Serialize)]
@@ -493,6 +516,17 @@ pub struct FileWithUrl {
     #[serde(flatten)]
     pub file: FileRecord,
     pub url: String,
+    pub raw_url: String,
+    pub download_url: String,
+}
+
+#[derive(Serialize)]
+pub struct PaginatedFilesResponse {
+    pub files: Vec<FileWithUrl>,
+    pub total: u64,
+    pub page: u64,
+    pub limit: u64,
+    pub total_pages: u64,
 }
 
 pub async fn web_list_files(
@@ -500,19 +534,42 @@ pub async fn web_list_files(
     jar: CookieJar,
     headers: HeaderMap,
     Query(q): Query<ListFilesQuery>,
-) -> Result<Json<Vec<FileWithUrl>>, StatusCode> {
+) -> Result<Json<PaginatedFilesResponse>, StatusCode> {
     let user = session_user(&state, &jar, &headers).ok_or(StatusCode::UNAUTHORIZED)?;
     let settings = state.db.get_settings();
-    let files = state
-        .db
-        .list_user_files(user.id, q.include_deleted, 200)
+    let page = q.page.max(1);
+    let limit = q.limit.clamp(6, 100);
+    let (records, total) = state.db.query_user_files(
+        user.id,
+        q.include_deleted,
+        &q.search,
+        &q.file_type,
+        &q.sort,
+        page,
+        limit,
+    );
+    let total_pages = ((total + limit - 1) / limit).max(1);
+    let files = records
         .into_iter()
         .map(|file| {
             let url = state.file_url(&settings, &file);
-            FileWithUrl { file, url }
+            let raw_url = format!("{url}?raw=1");
+            let download_url = format!("{url}?download=1");
+            FileWithUrl {
+                file,
+                url,
+                raw_url,
+                download_url,
+            }
         })
         .collect();
-    Ok(Json(files))
+    Ok(Json(PaginatedFilesResponse {
+        files,
+        total,
+        page,
+        limit,
+        total_pages,
+    }))
 }
 
 pub async fn web_upload(
@@ -532,7 +589,9 @@ pub async fn web_upload(
                 .await
                 .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
             let (file, url) = state.validate_and_store_upload(&user, &orig_name, &bytes)?;
-            return Ok(Json(FileWithUrl { file, url }));
+            let raw_url = format!("{url}?raw=1");
+            let download_url = format!("{url}?download=1");
+            return Ok(Json(FileWithUrl { file, url, raw_url, download_url }));
         }
     }
     Err((StatusCode::BAD_REQUEST, "Missing file field".to_string()))
@@ -696,7 +755,9 @@ pub async fn web_create_markdown(
         "markdown_created",
         &format!("{} ({})", file.original_name, file.slug),
     );
-    Ok(Json(FileWithUrl { file, url }))
+    let raw_url = format!("{url}?raw=1");
+    let download_url = format!("{url}?download=1");
+    Ok(Json(FileWithUrl { file, url, raw_url, download_url }))
 }
 
 #[derive(Serialize)]

@@ -131,8 +131,10 @@ function switchTab(target: string): void {
   document.querySelectorAll('.pane').forEach((p) => {
     p.classList.toggle('hidden', p.id !== `pane-${target}`);
   });
-  if (target === 'history' || target === 'markdown') {
+  if (target === 'history') {
     void refreshHistory();
+  } else if (target === 'markdown') {
+    void serverPanel?.loadMarkdownLibrary();
   } else if (target === 'websites') {
     void serverPanel?.loadWebsites();
   } else if (target === 'mail') {

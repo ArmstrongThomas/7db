@@ -155,16 +155,49 @@
         <section id="pane-history" class="pane hidden">
           <div class="pane-head">
             <h2>Files</h2>
-            <div class="row-actions">
-              <input id="files-filter" type="text" placeholder="Filter files…" class="compact-input hidden" />
-              <label id="files-trash-wrap" class="checkbox-row hidden">
-                <input id="files-show-trash" type="checkbox" />
-                <span>Trash</span>
-              </label>
-              <button id="btn-refresh-history" class="btn btn-ghost" type="button">Refresh</button>
+            <button id="btn-refresh-history" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+          </div>
+          <div id="files-toolbar" class="browser-toolbar hidden">
+            <input id="files-filter" type="text" placeholder="Search filename or slug…" />
+            <select id="files-type">
+              <option value="all">All types</option>
+              <option value="images">Images</option>
+              <option value="video">Video</option>
+              <option value="audio">Audio</option>
+              <option value="documents">Docs &amp; Code</option>
+              <option value="archives">Archives</option>
+              <option value="models">3D Models</option>
+              <option value="flash">Flash (SWF)</option>
+            </select>
+            <select id="files-sort">
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+              <option value="views">Most viewed</option>
+              <option value="largest">Largest</option>
+              <option value="name">Name A–Z</option>
+            </select>
+            <select id="files-limit">
+              <option value="12">12 / page</option>
+              <option value="24" selected>24 / page</option>
+              <option value="48">48 / page</option>
+              <option value="100">100 / page</option>
+            </select>
+            <div class="seg-group" role="group" aria-label="View mode">
+              <button id="nat-view-grid" class="seg-btn active" type="button">Grid</button>
+              <button id="nat-view-list" class="seg-btn" type="button">List</button>
             </div>
+            <div id="nat-size-group" class="seg-group" role="group" aria-label="Thumbnail size">
+              <button class="seg-btn" data-size="sm" type="button">S</button>
+              <button class="seg-btn active" data-size="md" type="button">M</button>
+              <button class="seg-btn" data-size="lg" type="button">L</button>
+            </div>
+            <label class="checkbox-row">
+              <input id="files-show-trash" type="checkbox" />
+              <span>Trash</span>
+            </label>
           </div>
           <div id="history-list" class="history-list"></div>
+          <div id="files-pagination" class="pagination"></div>
         </section>
 
         <!-- Markdown Pane -->
@@ -411,6 +444,26 @@
         </section>
       </main>
     </div>
+
+    <div id="nat-preview-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-head">
+          <div style="min-width:0;">
+            <strong id="nat-preview-title" class="modal-title">Preview</strong>
+            <span id="nat-preview-meta" class="muted"></span>
+          </div>
+          <div class="row-actions">
+            <button id="nat-preview-prev" class="btn btn-ghost btn-sm" type="button">← Prev</button>
+            <button id="nat-preview-next" class="btn btn-ghost btn-sm" type="button">Next →</button>
+            <button id="nat-preview-copy" class="btn btn-ghost btn-sm" type="button">Copy</button>
+            <button id="nat-preview-open" class="btn btn-primary btn-sm" type="button">Open Browser</button>
+            <button id="nat-preview-close" class="btn btn-ghost btn-sm" type="button">Close</button>
+          </div>
+        </div>
+        <div id="nat-preview-body" class="modal-body"></div>
+      </div>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

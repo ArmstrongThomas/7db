@@ -80,11 +80,48 @@ h2 { margin: 0 0 10px; font-size: 16px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
 input, select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; font: inherit; }
 textarea { min-height: 76px; resize: vertical; }
-.dropzone { border: 1.5px dashed var(--border); border-radius: var(--radius); padding: 24px; text-align: center; cursor: pointer; }
-.dropzone.drag { border-color: var(--accent); }
+.dropzone { border: 1.5px dashed var(--border); border-radius: var(--radius); padding: 14px 18px; text-align: center; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.dropzone.drag { border-color: var(--accent); background: rgba(166,212,125,.08); }
 .list { display: flex; flex-direction: column; gap: 8px; }
 .item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: var(--panel-alt); border: 1px solid var(--border); border-radius: 8px; flex-wrap: wrap; }
 .item a { color: var(--accent); text-decoration: none; font-weight: 600; word-break: break-all; }
+.browser-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.browser-toolbar input[type="text"] { flex: 1 1 180px; min-width: 140px; }
+.browser-toolbar select { min-width: 110px; }
+.seg-group { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.seg-btn { border: 0; background: var(--bg); color: var(--muted); padding: 6px 10px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.seg-btn.active { background: var(--panel-alt); color: var(--accent); }
+.file-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.file-grid.size-sm { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); }
+.file-grid.size-lg { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+.file-grid.view-list { grid-template-columns: 1fr; gap: 8px; }
+.file-card { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; transition: border-color .15s ease, transform .15s ease; }
+.file-card:hover { border-color: var(--accent); }
+.file-grid.view-list .file-card { flex-direction: row; align-items: center; padding: 8px 10px; gap: 12px; }
+.thumb-box { position: relative; aspect-ratio: 16 / 10; background: #0e120f; display: grid; place-items: center; overflow: hidden; cursor: pointer; border-bottom: 1px solid var(--border); }
+.file-grid.view-list .thumb-box { width: 72px; height: 48px; aspect-ratio: auto; flex-shrink: 0; border-bottom: 0; border-radius: 6px; border: 1px solid var(--border); }
+.thumb-box img, .thumb-box video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 100%; font-weight: 800; letter-spacing: .04em; font-size: 15px; }
+.thumb-tile small { font-size: 10px; font-weight: 600; opacity: .75; text-transform: uppercase; }
+.tile-audio { background: linear-gradient(135deg, #1d2b36, #131c24); color: #7ec8e3; }
+.tile-swf { background: linear-gradient(135deg, #3a1d24, #201015); color: #ff8a9b; }
+.tile-md { background: linear-gradient(135deg, #1f2e22, #121c15); color: #a6d47d; }
+.tile-model { background: linear-gradient(135deg, #2a213b, #161121); color: #c7a6ff; }
+.tile-zip { background: linear-gradient(135deg, #332919, #1d170d); color: #f2c97d; }
+.tile-doc { background: linear-gradient(135deg, #232a2d, #15191b); color: #b8c9d1; }
+.ext-pill { position: absolute; top: 7px; right: 7px; padding: 2px 6px; border-radius: 5px; background: rgba(12,16,13,.82); border: 1px solid rgba(255,255,255,.14); color: #e8efe9; font-size: 10px; font-weight: 700; letter-spacing: .04em; }
+.file-grid.view-list .ext-pill { display: none; }
+.card-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.file-grid.view-list .card-body { padding: 0; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+.card-title { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.card-title:hover { color: var(--accent); }
+.card-meta { font-size: 11.5px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+.card-actions { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 2px; }
+.pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 4px; }
+.page-btns { display: flex; gap: 4px; flex-wrap: wrap; }
+.modal-body { flex: 1; display: grid; place-items: center; overflow: auto; background: #0e120f; position: relative; }
+.modal-body img, .modal-body video { max-width: 100%; max-height: 100%; object-fit: contain; }
+.modal-body audio { width: min(520px, 90%); }
 .preset-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
@@ -151,19 +188,50 @@ code { background: var(--bg); padding: 2px 6px; border-radius: 5px; font-size: 1
       <div id="dropzone" class="dropzone">
         <input id="file-input" type="file" hidden />
         <strong>Drop a file here</strong> or click to upload
-        <p id="upload-limits" class="muted" style="margin-top:4px;"></p>
+        <span id="upload-limits" class="muted"></span>
       </div>
-      <div class="row" style="justify-content:space-between;">
-        <div class="row">
-          <input id="file-search" type="text" placeholder="Filter files…" style="width:220px;" />
-          <label style="flex-direction:row;align-items:center;gap:6px;cursor:pointer;">
-            <input id="show-trash" type="checkbox" />
-            <span>Show Trash</span>
-          </label>
+      <div class="browser-toolbar">
+        <input id="file-search" type="text" placeholder="Search filename or slug…" />
+        <select id="file-type">
+          <option value="all">All types</option>
+          <option value="images">Images</option>
+          <option value="video">Video</option>
+          <option value="audio">Audio</option>
+          <option value="documents">Docs &amp; Code</option>
+          <option value="archives">Archives</option>
+          <option value="models">3D Models</option>
+          <option value="flash">Flash (SWF)</option>
+        </select>
+        <select id="file-sort">
+          <option value="newest">Newest</option>
+          <option value="oldest">Oldest</option>
+          <option value="views">Most viewed</option>
+          <option value="largest">Largest</option>
+          <option value="name">Name A–Z</option>
+        </select>
+        <select id="file-limit">
+          <option value="12">12 / page</option>
+          <option value="24" selected>24 / page</option>
+          <option value="48">48 / page</option>
+          <option value="100">100 / page</option>
+        </select>
+        <div class="seg-group" role="group" aria-label="View mode">
+          <button id="view-grid" class="seg-btn active" type="button">Grid</button>
+          <button id="view-list" class="seg-btn" type="button">List</button>
         </div>
+        <div id="size-group" class="seg-group" role="group" aria-label="Thumbnail size">
+          <button class="seg-btn" data-size="sm" type="button">S</button>
+          <button class="seg-btn active" data-size="md" type="button">M</button>
+          <button class="seg-btn" data-size="lg" type="button">L</button>
+        </div>
+        <label style="flex-direction:row;align-items:center;gap:6px;cursor:pointer;">
+          <input id="show-trash" type="checkbox" />
+          <span>Trash</span>
+        </label>
         <button id="btn-refresh-files" class="btn sm" type="button">Refresh</button>
       </div>
-      <div id="file-list" class="list"></div>
+      <div id="file-list" class="file-grid"></div>
+      <div id="file-pagination" class="pagination"></div>
     </section>
 
     <!-- Markdown Library & Editor Pane -->
@@ -342,13 +410,20 @@ code { background: var(--bg); padding: 2px 6px; border-radius: 5px; font-size: 1
 <div id="preview-modal" class="modal-backdrop hidden">
   <div class="modal-card">
     <div class="modal-head">
-      <strong id="preview-title">Preview</strong>
+      <div style="min-width:0;">
+        <strong id="preview-title" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Preview</strong>
+        <span id="preview-meta" class="muted"></span>
+      </div>
       <div class="row">
-        <a id="preview-open-tab" class="btn sm" href="#" target="_blank" rel="noopener">Open in Tab</a>
+        <button id="preview-prev" class="btn sm" type="button">← Prev</button>
+        <button id="preview-next" class="btn sm" type="button">Next →</button>
+        <button id="preview-copy" class="btn sm" type="button">Copy</button>
+        <a id="preview-dl" class="btn sm" href="#" download>Download</a>
+        <a id="preview-open-tab" class="btn primary sm" href="#" target="_blank" rel="noopener">Open Tab</a>
         <button id="preview-close" class="btn sm" type="button">Close</button>
       </div>
     </div>
-    <iframe id="preview-frame" class="modal-frame" src="about:blank"></iframe>
+    <div id="preview-body" class="modal-body"></div>
   </div>
 </div>
 
@@ -368,7 +443,12 @@ const PRESETS = {
 let me = null;
 let authMode = 'login';
 let allFiles = [];
+let filesMeta = { total: 0, page: 1, limit: 24, total_pages: 1 };
+let viewMode = localStorage.getItem('7db_view') || 'grid';
+let thumbSize = localStorage.getItem('7db_size') || 'md';
+let previewIndex = -1;
 let editingMdId = null;
+let searchDebounce = null;
 
 function toast(msg, kind = 'ok') {
   const t = $('toast');
@@ -411,91 +491,196 @@ function renderMdPreview() {
   }
 }
 
+const IMG_EXTS = new Set(['png','jpg','jpeg','gif','webp','bmp','ico','avif']);
+const VID_EXTS = new Set(['mp4','webm','mov','mkv']);
+const AUD_EXTS = new Set(['mp3','wav','ogg','flac','m4a']);
+const MODEL_EXTS = new Set(['glb','gltf','obj','stl','ply']);
+const ZIP_EXTS = new Set(['zip','tar','gz','7z','rar']);
+
+function buildThumbEl(f) {
+  const box = document.createElement('div');
+  box.className = 'thumb-box';
+  const ext = (f.extension || '').toLowerCase();
+  if (IMG_EXTS.has(ext)) {
+    const img = document.createElement('img');
+    img.src = f.raw_url || (f.url + '?raw=1');
+    img.alt = f.original_name;
+    img.loading = 'lazy';
+    box.appendChild(img);
+  } else if (VID_EXTS.has(ext)) {
+    const vid = document.createElement('video');
+    vid.src = f.raw_url || (f.url + '?raw=1');
+    vid.muted = true; vid.loop = true; vid.playsInline = true; vid.preload = 'metadata';
+    box.onmouseenter = () => vid.play().catch(() => {});
+    box.onmouseleave = () => { vid.pause(); };
+    box.appendChild(vid);
+  } else {
+    const tile = document.createElement('div');
+    if (AUD_EXTS.has(ext)) { tile.className = 'thumb-tile tile-audio'; tile.innerHTML = `♪<small>${ext}</small>`; }
+    else if (ext === 'swf') { tile.className = 'thumb-tile tile-swf'; tile.innerHTML = `SWF<small>Flash</small>`; }
+    else if (ext === 'md') { tile.className = 'thumb-tile tile-md'; tile.innerHTML = `MD<small>Markdown</small>`; }
+    else if (MODEL_EXTS.has(ext)) { tile.className = 'thumb-tile tile-model'; tile.innerHTML = `3D<small>${ext}</small>`; }
+    else if (ZIP_EXTS.has(ext)) { tile.className = 'thumb-tile tile-zip'; tile.innerHTML = `ZIP<small>Archive</small>`; }
+    else { tile.className = 'thumb-tile tile-doc'; tile.innerHTML = `${(ext || 'FILE').toUpperCase()}<small>File</small>`; }
+    box.appendChild(tile);
+  }
+  const badge = document.createElement('span');
+  badge.className = 'ext-pill';
+  badge.textContent = (ext || 'FILE').toUpperCase();
+  box.appendChild(badge);
+  return box;
+}
+
+function applyGridClasses() {
+  const list = $('file-list');
+  list.className = 'file-grid' + (viewMode === 'list' ? ' view-list' : ' size-' + thumbSize);
+  $('view-grid').classList.toggle('active', viewMode === 'grid');
+  $('view-list').classList.toggle('active', viewMode === 'list');
+  $('size-group').classList.toggle('hidden', viewMode === 'list');
+  document.querySelectorAll('#size-group .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.size === thumbSize));
+}
+
+function renderPagination() {
+  const bar = $('file-pagination');
+  bar.innerHTML = '';
+  if (!filesMeta.total) return;
+  const start = (filesMeta.page - 1) * filesMeta.limit + 1;
+  const end = Math.min(filesMeta.total, filesMeta.page * filesMeta.limit);
+  const info = document.createElement('span');
+  info.className = 'muted';
+  info.textContent = `Showing ${start}–${end} of ${filesMeta.total} files`;
+  bar.appendChild(info);
+
+  if (filesMeta.total_pages <= 1) return;
+  const btns = document.createElement('div');
+  btns.className = 'page-btns';
+  const mkBtn = (label, targetPage, active = false, disabled = false) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn sm' + (active ? ' primary' : '');
+    b.textContent = label;
+    b.disabled = disabled;
+    b.onclick = () => { filesMeta.page = targetPage; loadFiles(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+    return b;
+  };
+  btns.appendChild(mkBtn('« Prev', filesMeta.page - 1, false, filesMeta.page <= 1));
+  const lo = Math.max(1, filesMeta.page - 2);
+  const hi = Math.min(filesMeta.total_pages, filesMeta.page + 2);
+  for (let p = lo; p <= hi; p++) btns.appendChild(mkBtn(String(p), p, p === filesMeta.page));
+  btns.appendChild(mkBtn('Next »', filesMeta.page + 1, false, filesMeta.page >= filesMeta.total_pages));
+  bar.appendChild(btns);
+}
+
 function renderFiles() {
-  const q = $('file-search').value.trim().toLowerCase();
+  applyGridClasses();
   const list = $('file-list');
   list.innerHTML = '';
-  const filtered = allFiles.filter((f) => !q || f.original_name.toLowerCase().includes(q) || f.slug.toLowerCase().includes(q));
-  if (!filtered.length) {
-    list.innerHTML = '<p class="muted">No files found.</p>';
-  } else {
-    for (const f of filtered) {
-      const row = document.createElement('div');
-      row.className = 'item';
-      const left = document.createElement('div');
-      left.innerHTML = `<a href="${f.url}" target="_blank" rel="noopener">${f.original_name}</a><p class="muted">${fmtBytes(f.size_bytes)} · ${f.view_count} views · ${f.created_at}${f.deleted_at ? ' · IN TRASH' : ''}</p>`;
-      const right = document.createElement('div');
-      right.className = 'row';
-      if (!f.deleted_at) {
-        const prev = document.createElement('button');
-        prev.className = 'btn sm';
-        prev.textContent = 'Preview';
-        prev.onclick = () => openPreviewModal(f.original_name, f.url);
-        const cp = document.createElement('button');
-        cp.className = 'btn sm';
-        cp.textContent = 'Copy';
-        cp.onclick = async () => { await navigator.clipboard.writeText(f.url); toast('Link copied!'); };
-        const del = document.createElement('button');
-        del.className = 'btn danger sm';
-        del.textContent = 'Delete';
-        del.onclick = async () => { await api('/web/files/' + f.id + '/delete', { method: 'POST' }); toast('Moved to trash'); loadFiles(); };
-        right.append(prev, cp, del);
-      } else {
-        const rest = document.createElement('button');
-        rest.className = 'btn sm';
-        rest.textContent = 'Restore';
-        rest.onclick = async () => { await api('/web/files/' + f.id + '/restore', { method: 'POST' }); toast('Restored'); loadFiles(); };
-        const purge = document.createElement('button');
-        purge.className = 'btn danger sm';
-        purge.textContent = 'Purge';
-        purge.onclick = async () => { await api('/web/files/' + f.id, { method: 'DELETE' }); toast('Permanently deleted'); loadFiles(); };
-        right.append(rest, purge);
-      }
-      row.append(left, right);
-      list.appendChild(row);
-    }
+  if (!allFiles.length) {
+    list.innerHTML = '<p class="muted">No files matched your filters.</p>';
+    renderPagination();
+    return;
   }
+  allFiles.forEach((f, idx) => {
+    const card = document.createElement('article');
+    card.className = 'file-card';
+    const thumb = buildThumbEl(f);
+    thumb.onclick = () => openPreviewAt(idx);
 
-  // Update Markdown library list
+    const body = document.createElement('div');
+    body.className = 'card-body';
+
+    const infoWrap = document.createElement('div');
+    infoWrap.style.minWidth = '0';
+    const title = document.createElement('div');
+    title.className = 'card-title';
+    title.title = f.original_name;
+    title.textContent = f.original_name;
+    title.onclick = () => openPreviewAt(idx);
+
+    const meta = document.createElement('div');
+    meta.className = 'card-meta';
+    meta.innerHTML = `<span>${fmtBytes(f.size_bytes)} · ${f.view_count} views</span><span>${(f.created_at || '').slice(0, 10)}${f.deleted_at ? ' · TRASH' : ''}</span>`;
+    infoWrap.append(title, meta);
+
+    const actions = document.createElement('div');
+    actions.className = 'card-actions';
+    if (!f.deleted_at) {
+      const prev = document.createElement('button');
+      prev.className = 'btn sm'; prev.textContent = 'Preview'; prev.onclick = () => openPreviewAt(idx);
+      const cp = document.createElement('button');
+      cp.className = 'btn sm'; cp.textContent = 'Copy';
+      cp.onclick = async () => { await navigator.clipboard.writeText(f.url); toast('Link copied!'); };
+      const del = document.createElement('button');
+      del.className = 'btn danger sm'; del.textContent = 'Delete';
+      del.onclick = async () => { await api('/web/files/' + f.id + '/delete', { method: 'POST' }); toast('Moved to trash'); loadFiles(); };
+      actions.append(prev, cp, del);
+    } else {
+      const rest = document.createElement('button');
+      rest.className = 'btn sm'; rest.textContent = 'Restore';
+      rest.onclick = async () => { await api('/web/files/' + f.id + '/restore', { method: 'POST' }); toast('Restored'); loadFiles(); };
+      const purge = document.createElement('button');
+      purge.className = 'btn danger sm'; purge.textContent = 'Purge';
+      purge.onclick = async () => { await api('/web/files/' + f.id, { method: 'DELETE' }); toast('Permanently deleted'); loadFiles(); };
+      actions.append(rest, purge);
+    }
+
+    body.append(infoWrap, actions);
+    card.append(thumb, body);
+    list.appendChild(card);
+  });
+  renderPagination();
+}
+
+async function loadMarkdownLibrary() {
+  const data = await api('/web/files?type=markdown&limit=100&page=1');
+  const mdFiles = data.files || [];
   const mdList = $('md-list');
   mdList.innerHTML = '';
-  const mdFiles = allFiles.filter((f) => !f.deleted_at && f.extension === 'md');
   if (!mdFiles.length) {
     mdList.innerHTML = '<p class="muted">No Markdown files yet. Create one above!</p>';
-  } else {
-    for (const f of mdFiles) {
-      const row = document.createElement('div');
-      row.className = 'item';
-      row.innerHTML = `<div><a href="${f.url}" target="_blank" rel="noopener">${f.original_name}</a><p class="muted">${fmtBytes(f.size_bytes)} · ${f.created_at}</p></div>`;
-      const right = document.createElement('div');
-      right.className = 'row';
-      const editBtn = document.createElement('button');
-      editBtn.className = 'btn primary sm';
-      editBtn.textContent = 'Edit';
-      editBtn.onclick = async () => {
-        const doc = await api('/web/markdown/' + f.id);
-        editingMdId = doc.id;
-        $('md-editor-heading').textContent = 'Editing: ' + doc.original_name;
-        $('md-filename').value = doc.original_name;
-        $('md-filename').disabled = true;
-        $('md-source').value = doc.content;
-        $('btn-md-save').textContent = 'Save Changes';
-        renderMdPreview();
-      };
-      const cp = document.createElement('button');
-      cp.className = 'btn sm';
-      cp.textContent = 'Copy Link';
-      cp.onclick = async () => { await navigator.clipboard.writeText(f.url); toast('Link copied!'); };
-      right.append(editBtn, cp);
-      row.append(right);
-      mdList.appendChild(row);
-    }
+    return;
+  }
+  for (const f of mdFiles) {
+    const row = document.createElement('div');
+    row.className = 'item';
+    row.innerHTML = `<div><a href="${f.url}" target="_blank" rel="noopener">${f.original_name}</a><p class="muted">${fmtBytes(f.size_bytes)} · ${f.created_at}</p></div>`;
+    const right = document.createElement('div');
+    right.className = 'row';
+    const editBtn = document.createElement('button');
+    editBtn.className = 'btn primary sm';
+    editBtn.textContent = 'Edit';
+    editBtn.onclick = async () => {
+      const doc = await api('/web/markdown/' + f.id);
+      editingMdId = doc.id;
+      $('md-editor-heading').textContent = 'Editing: ' + doc.original_name;
+      $('md-filename').value = doc.original_name;
+      $('md-filename').disabled = true;
+      $('md-source').value = doc.content;
+      $('btn-md-save').textContent = 'Save Changes';
+      renderMdPreview();
+    };
+    const cp = document.createElement('button');
+    cp.className = 'btn sm';
+    cp.textContent = 'Copy Link';
+    cp.onclick = async () => { await navigator.clipboard.writeText(f.url); toast('Link copied!'); };
+    right.append(editBtn, cp);
+    row.append(right);
+    mdList.appendChild(row);
   }
 }
 
 async function loadFiles() {
-  const inc = $('show-trash').checked ? 'true' : 'false';
-  allFiles = await api('/web/files?include_deleted=' + inc);
+  const params = new URLSearchParams({
+    include_deleted: $('show-trash').checked ? 'true' : 'false',
+    search: $('file-search').value.trim(),
+    type: $('file-type').value,
+    sort: $('file-sort').value,
+    page: String(filesMeta.page),
+    limit: $('file-limit').value
+  });
+  const data = await api('/web/files?' + params.toString());
+  allFiles = data.files || [];
+  filesMeta = { total: data.total || 0, page: data.page || 1, limit: data.limit || 24, total_pages: data.total_pages || 1 };
   renderFiles();
 }
 
@@ -712,6 +897,7 @@ async function boot() {
   $('tab-mail').classList.toggle('hidden', !data.settings.mail_enabled);
 
   await loadFiles();
+  await loadMarkdownLibrary();
   await loadWebsites();
   if (data.settings.mail_enabled) await loadMail();
   if (me.role === 'admin') await loadAdmin();
@@ -766,6 +952,7 @@ document.querySelectorAll('[data-pane]').forEach((btn) => {
     if (p === 'admin') loadAdmin();
     if (p === 'websites') loadWebsites();
     if (p === 'mail') loadMail();
+    if (p === 'markdown') loadMarkdownLibrary();
   };
 });
 
@@ -784,9 +971,20 @@ dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('drag'); };
 dz.ondragleave = () => dz.classList.remove('drag');
 dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove('drag'); if (e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0]); };
 
-$('file-search').oninput = renderFiles;
-$('show-trash').onchange = loadFiles;
+$('file-search').oninput = () => {
+  clearTimeout(searchDebounce);
+  searchDebounce = setTimeout(() => { filesMeta.page = 1; loadFiles(); }, 220);
+};
+$('file-type').onchange = () => { filesMeta.page = 1; loadFiles(); };
+$('file-sort').onchange = () => { filesMeta.page = 1; loadFiles(); };
+$('file-limit').onchange = () => { filesMeta.page = 1; loadFiles(); };
+$('show-trash').onchange = () => { filesMeta.page = 1; loadFiles(); };
 $('btn-refresh-files').onclick = loadFiles;
+$('view-grid').onclick = () => { viewMode = 'grid'; localStorage.setItem('7db_view', 'grid'); applyGridClasses(); };
+$('view-list').onclick = () => { viewMode = 'list'; localStorage.setItem('7db_view', 'list'); applyGridClasses(); };
+document.querySelectorAll('#size-group .seg-btn').forEach((b) => {
+  b.onclick = () => { thumbSize = b.dataset.size; localStorage.setItem('7db_size', thumbSize); applyGridClasses(); };
+});
 
 $('md-source').oninput = renderMdPreview;
 $('btn-md-new').onclick = () => {
@@ -846,19 +1044,48 @@ $('mail-create-form').onsubmit = async (e) => {
   } catch (err) { toast(err.message, 'error'); }
 };
 
-function openPreviewModal(name, url) {
-  $('preview-title').textContent = name;
-  $('preview-open-tab').href = url;
-  $('preview-frame').src = url;
+function openPreviewAt(idx) {
+  if (idx < 0 || idx >= allFiles.length) return;
+  previewIndex = idx;
+  const f = allFiles[idx];
+  const ext = (f.extension || '').toLowerCase();
+  const raw = f.raw_url || (f.url + '?raw=1');
+  $('preview-title').textContent = f.original_name;
+  $('preview-meta').textContent = `${fmtBytes(f.size_bytes)} · ${f.view_count} views · ${f.created_at} (${idx + 1}/${allFiles.length})`;
+  $('preview-open-tab').href = f.url;
+  $('preview-dl').href = f.download_url || (f.url + '?download=1');
+  $('preview-prev').disabled = idx <= 0;
+  $('preview-next').disabled = idx >= allFiles.length - 1;
+  $('preview-copy').onclick = async () => { await navigator.clipboard.writeText(f.url); toast('Link copied!'); };
+
+  const body = $('preview-body');
+  body.innerHTML = '';
+  if (IMG_EXTS.has(ext)) {
+    const img = document.createElement('img'); img.src = raw; img.alt = f.original_name; body.appendChild(img);
+  } else if (VID_EXTS.has(ext)) {
+    const v = document.createElement('video'); v.src = raw; v.controls = true; v.autoplay = true; v.playsInline = true; body.appendChild(v);
+  } else if (AUD_EXTS.has(ext)) {
+    const a = document.createElement('audio'); a.src = raw; a.controls = true; a.autoplay = true; body.appendChild(a);
+  } else {
+    const fr = document.createElement('iframe'); fr.className = 'modal-frame'; fr.src = f.url; body.appendChild(fr);
+  }
   $('preview-modal').classList.remove('hidden');
 }
 function closePreviewModal() {
+  previewIndex = -1;
   $('preview-modal').classList.add('hidden');
-  $('preview-frame').src = 'about:blank';
+  $('preview-body').innerHTML = '';
 }
+$('preview-prev').onclick = () => openPreviewAt(previewIndex - 1);
+$('preview-next').onclick = () => openPreviewAt(previewIndex + 1);
 $('preview-close').onclick = closePreviewModal;
 $('preview-modal').onclick = (e) => { if (e.target === $('preview-modal')) closePreviewModal(); };
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePreviewModal(); });
+window.addEventListener('keydown', (e) => {
+  if (previewIndex < 0) return;
+  if (e.key === 'Escape') closePreviewModal();
+  else if (e.key === 'ArrowLeft' && previewIndex > 0) openPreviewAt(previewIndex - 1);
+  else if (e.key === 'ArrowRight' && previewIndex < allFiles.length - 1) openPreviewAt(previewIndex + 1);
+});
 
 for (const [label, exts] of Object.entries(PRESETS)) {
   const btn = document.createElement('button');

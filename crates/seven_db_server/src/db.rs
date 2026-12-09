@@ -760,6 +760,104 @@ impl Database {
             .unwrap_or_default()
     }
 
+    pub fn query_user_files(
+        &self,
+        user_id: i64,
+        include_deleted: bool,
+        search: &str,
+        file_type: &str,
+        sort: &str,
+        page: u64,
+        limit: u64,
+    ) -> (Vec<FileRecord>, u64) {
+        let conn = self.conn.lock().unwrap();
+        let mut clauses: Vec<String> = vec!["user_id = ?1".to_string()];
+        if !include_deleted {
+            clauses.push("deleted_at IS NULL".to_string());
+        }
+
+        let search_trimmed = search.trim();
+        let has_search = !search_trimmed.is_empty();
+        if has_search {
+            clauses.push("(original_name LIKE ?2 OR slug LIKE ?2)".to_string());
+        }
+
+        let ext_filter: Option<&[&str]> = match file_type {
+            "images" => Some(&["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "avif"]),
+            "video" => Some(&["mp4", "webm", "mov", "mkv"]),
+            "audio" => Some(&["mp3", "wav", "ogg", "flac", "m4a"]),
+            "documents" => Some(&[
+                "txt", "md", "pdf", "json", "csv", "log", "xml", "yaml", "yml", "toml", "ini",
+                "rs", "ts", "js", "py", "php", "c", "cpp", "h", "go", "sh", "ps1", "css", "html",
+            ]),
+            "archives" => Some(&["zip", "tar", "gz", "7z", "rar"]),
+            "models" => Some(&["glb", "gltf", "obj", "stl", "ply"]),
+            "flash" => Some(&["swf"]),
+            "markdown" => Some(&["md"]),
+            _ => None,
+        };
+        if let Some(exts) = ext_filter {
+            let list = exts
+                .iter()
+                .map(|e| format!("'{e}'"))
+                .collect::<Vec<_>>()
+                .join(",");
+            clauses.push(format!("LOWER(extension) IN ({list})"));
+        }
+
+        let where_sql = clauses.join(" AND ");
+        let order_sql = match sort {
+            "oldest" => "id ASC",
+            "views" => "view_count DESC, id DESC",
+            "largest" => "size_bytes DESC, id DESC",
+            "name" => "LOWER(original_name) ASC, id DESC",
+            _ => "id DESC",
+        };
+
+        let like_pattern = format!("%{search_trimmed}%");
+        let count_sql = format!("SELECT COUNT(*) FROM files WHERE {where_sql}");
+        let total: i64 = if has_search {
+            conn.query_row(&count_sql, params![user_id, &like_pattern], |r| r.get(0))
+                .unwrap_or(0)
+        } else {
+            conn.query_row(&count_sql, params![user_id], |r| r.get(0))
+                .unwrap_or(0)
+        };
+
+        let clamped_limit = limit.clamp(6, 100) as i64;
+        let offset = (page.saturating_sub(1) * clamped_limit as u64) as i64;
+        let query_sql = if has_search {
+            format!(
+                "SELECT id, user_id, slug, extension, original_name, mime_type, size_bytes, view_count, created_at, deleted_at
+                 FROM files WHERE {where_sql} ORDER BY {order_sql} LIMIT ?3 OFFSET ?4"
+            )
+        } else {
+            format!(
+                "SELECT id, user_id, slug, extension, original_name, mime_type, size_bytes, view_count, created_at, deleted_at
+                 FROM files WHERE {where_sql} ORDER BY {order_sql} LIMIT ?2 OFFSET ?3"
+            )
+        };
+
+        let mut stmt = match conn.prepare(&query_sql) {
+            Ok(s) => s,
+            Err(_) => return (Vec::new(), total.max(0) as u64),
+        };
+        let rows = if has_search {
+            stmt.query_map(
+                params![user_id, &like_pattern, clamped_limit, offset],
+                map_file_row,
+            )
+            .map(|it| it.flatten().collect())
+            .unwrap_or_default()
+        } else {
+            stmt.query_map(params![user_id, clamped_limit, offset], map_file_row)
+                .map(|it| it.flatten().collect())
+                .unwrap_or_default()
+        };
+
+        (rows, total.max(0) as u64)
+    }
+
     pub fn get_file_by_id(&self, file_id: i64) -> Option<FileRecord> {
         let conn = self.conn.lock().unwrap();
         conn.query_row(

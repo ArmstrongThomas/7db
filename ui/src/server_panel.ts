@@ -29,6 +29,16 @@ interface ServerFile {
   created_at: string;
   deleted_at: string | null;
   url: string;
+  raw_url?: string;
+  download_url?: string;
+}
+
+interface PaginatedFilesResponse {
+  files: ServerFile[];
+  total: number;
+  page: number;
+  limit: number;
+  total_pages: number;
 }
 
 interface WebsiteWithUrl {
@@ -108,6 +118,12 @@ const PRESETS: Record<string, string[]> = {
   Code: ['rs', 'ts', 'js', 'py', 'php', 'c', 'cpp', 'h', 'go', 'sh', 'ps1', 'css', 'html'],
 };
 
+const IMG_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'avif']);
+const VID_EXTS = new Set(['mp4', 'webm', 'mov', 'mkv']);
+const AUD_EXTS = new Set(['mp3', 'wav', 'ogg', 'flac', 'm4a']);
+const MODEL_EXTS = new Set(['glb', 'gltf', 'obj', 'stl', 'ply']);
+const ZIP_EXTS = new Set(['zip', 'tar', 'gz', '7z', 'rar']);
+
 const el = <T extends HTMLElement>(id: string): T => {
   const node = document.getElementById(id);
   if (!node) throw new Error(`Missing element #${id}`);
@@ -136,6 +152,11 @@ export class ServerPanelController {
   private webmailUrl = '';
   private editingMdId: number | null = null;
   private cachedFiles: ServerFile[] = [];
+  private filesMeta = { total: 0, page: 1, limit: 24, total_pages: 1 };
+  private viewMode: 'grid' | 'list' = (localStorage.getItem('7db_nat_view') as 'grid' | 'list') || 'grid';
+  private thumbSize: 'sm' | 'md' | 'lg' = (localStorage.getItem('7db_nat_size') as 'sm' | 'md' | 'lg') || 'md';
+  private previewIndex = -1;
+  private searchTimer: number | undefined;
   private toast: (msg: string, kind?: 'info' | 'success' | 'error') => void;
 
   constructor(toast: (msg: string, kind?: 'info' | 'success' | 'error') => void) {
@@ -156,8 +177,7 @@ export class ServerPanelController {
       this.webmailUrl = me.settings.webmail_url || '';
 
       document.querySelectorAll('.server-only').forEach((n) => n.classList.remove('hidden'));
-      el('files-filter').classList.remove('hidden');
-      el('files-trash-wrap').classList.remove('hidden');
+      el('files-toolbar').classList.remove('hidden');
       el('nav-mail').classList.toggle('hidden', !this.mailEnabled);
       el('nav-admin').classList.toggle('hidden', !this.isAdmin);
       return true;
@@ -172,49 +192,246 @@ export class ServerPanelController {
     this.isAdmin = false;
     this.mailEnabled = false;
     document.querySelectorAll('.server-only').forEach((n) => n.classList.add('hidden'));
-    el('files-filter').classList.add('hidden');
-    el('files-trash-wrap').classList.add('hidden');
+    el('files-toolbar').classList.add('hidden');
+    el('files-pagination').innerHTML = '';
     el('nav-mail').classList.add('hidden');
     el('nav-admin').classList.add('hidden');
   }
 
   public async loadFiles(): Promise<boolean> {
     if (!this.supported) return false;
-    const inc = el<HTMLInputElement>('files-show-trash').checked ? 'true' : 'false';
-    this.cachedFiles = await webReq<ServerFile[]>('GET', `web/files?include_deleted=${inc}`);
+    const params = new URLSearchParams({
+      include_deleted: el<HTMLInputElement>('files-show-trash').checked ? 'true' : 'false',
+      search: el<HTMLInputElement>('files-filter').value.trim(),
+      type: el<HTMLSelectElement>('files-type').value,
+      sort: el<HTMLSelectElement>('files-sort').value,
+      page: String(this.filesMeta.page),
+      limit: el<HTMLSelectElement>('files-limit').value,
+    });
+    const res = await webReq<PaginatedFilesResponse | ServerFile[]>(
+      'GET',
+      `web/files?${params.toString()}`,
+    );
+    if (Array.isArray(res)) {
+      this.cachedFiles = res;
+      this.filesMeta = { total: res.length, page: 1, limit: 24, total_pages: 1 };
+    } else {
+      this.cachedFiles = res.files || [];
+      this.filesMeta = {
+        total: res.total || 0,
+        page: res.page || 1,
+        limit: res.limit || 24,
+        total_pages: res.total_pages || 1,
+      };
+    }
     this.renderFiles();
-    this.renderMarkdownList();
     return true;
   }
 
+  public async loadMarkdownLibrary(): Promise<void> {
+    if (!this.supported) return;
+    const res = await webReq<PaginatedFilesResponse | ServerFile[]>(
+      'GET',
+      'web/files?type=markdown&limit=100&page=1',
+    );
+    const mds = Array.isArray(res) ? res.filter((f) => f.extension === 'md') : res.files || [];
+    this.renderMarkdownList(mds);
+  }
+
+  private applyGridClasses(): void {
+    const container = el('history-list');
+    container.className =
+      'file-grid' + (this.viewMode === 'list' ? ' view-list' : ` size-${this.thumbSize}`);
+    el('nat-view-grid').classList.toggle('active', this.viewMode === 'grid');
+    el('nat-view-list').classList.toggle('active', this.viewMode === 'list');
+    el('nat-size-group').classList.toggle('hidden', this.viewMode === 'list');
+    document.querySelectorAll<HTMLButtonElement>('#nat-size-group .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.size === this.thumbSize);
+    });
+  }
+
+  private buildThumb(f: ServerFile): HTMLElement {
+    const box = document.createElement('div');
+    box.className = 'thumb-box';
+    const ext = (f.extension || '').toLowerCase();
+    const raw = f.raw_url || `${f.url}?raw=1`;
+    if (IMG_EXTS.has(ext)) {
+      const img = document.createElement('img');
+      img.src = raw;
+      img.alt = f.original_name;
+      img.loading = 'lazy';
+      box.appendChild(img);
+    } else if (VID_EXTS.has(ext)) {
+      const vid = document.createElement('video');
+      vid.src = raw;
+      vid.muted = true;
+      vid.loop = true;
+      vid.playsInline = true;
+      vid.preload = 'metadata';
+      box.onmouseenter = () => void vid.play().catch(() => {});
+      box.onmouseleave = () => vid.pause();
+      box.appendChild(vid);
+    } else {
+      const tile = document.createElement('div');
+      if (AUD_EXTS.has(ext)) {
+        tile.className = 'thumb-tile tile-audio';
+        tile.innerHTML = `♪<small>${ext}</small>`;
+      } else if (ext === 'swf') {
+        tile.className = 'thumb-tile tile-swf';
+        tile.innerHTML = 'SWF<small>Flash</small>';
+      } else if (ext === 'md') {
+        tile.className = 'thumb-tile tile-md';
+        tile.innerHTML = 'MD<small>Markdown</small>';
+      } else if (MODEL_EXTS.has(ext)) {
+        tile.className = 'thumb-tile tile-model';
+        tile.innerHTML = `3D<small>${ext}</small>`;
+      } else if (ZIP_EXTS.has(ext)) {
+        tile.className = 'thumb-tile tile-zip';
+        tile.innerHTML = 'ZIP<small>Archive</small>';
+      } else {
+        tile.className = 'thumb-tile tile-doc';
+        tile.innerHTML = `${(ext || 'FILE').toUpperCase()}<small>File</small>`;
+      }
+      box.appendChild(tile);
+    }
+    const pill = document.createElement('span');
+    pill.className = 'ext-pill';
+    pill.textContent = (ext || 'FILE').toUpperCase();
+    box.appendChild(pill);
+    return box;
+  }
+
+  private renderPagination(): void {
+    const bar = el('files-pagination');
+    bar.innerHTML = '';
+    if (!this.filesMeta.total) return;
+    const start = (this.filesMeta.page - 1) * this.filesMeta.limit + 1;
+    const end = Math.min(this.filesMeta.total, this.filesMeta.page * this.filesMeta.limit);
+    const info = document.createElement('span');
+    info.className = 'muted';
+    info.textContent = `Showing ${start}–${end} of ${this.filesMeta.total} files`;
+    bar.appendChild(info);
+
+    if (this.filesMeta.total_pages <= 1) return;
+    const btns = document.createElement('div');
+    btns.className = 'page-btns';
+    const mk = (label: string, target: number, active = false, disabled = false) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `btn btn-sm ${active ? 'btn-primary' : 'btn-ghost'}`;
+      b.textContent = label;
+      b.disabled = disabled;
+      b.onclick = () => {
+        this.filesMeta.page = target;
+        void this.loadFiles();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+      return b;
+    };
+    btns.appendChild(mk('« Prev', this.filesMeta.page - 1, false, this.filesMeta.page <= 1));
+    const lo = Math.max(1, this.filesMeta.page - 2);
+    const hi = Math.min(this.filesMeta.total_pages, this.filesMeta.page + 2);
+    for (let p = lo; p <= hi; p++) {
+      btns.appendChild(mk(String(p), p, p === this.filesMeta.page));
+    }
+    btns.appendChild(
+      mk('Next »', this.filesMeta.page + 1, false, this.filesMeta.page >= this.filesMeta.total_pages),
+    );
+    bar.appendChild(btns);
+  }
+
+  private openPreviewAt(idx: number): void {
+    if (idx < 0 || idx >= this.cachedFiles.length) return;
+    this.previewIndex = idx;
+    const f = this.cachedFiles[idx];
+    const ext = (f.extension || '').toLowerCase();
+    const raw = f.raw_url || `${f.url}?raw=1`;
+
+    el('nat-preview-title').textContent = f.original_name;
+    el('nat-preview-meta').textContent = `${fmtBytes(f.size_bytes)} · ${f.view_count} views · ${f.created_at} (${idx + 1}/${this.cachedFiles.length})`;
+    el<HTMLButtonElement>('nat-preview-prev').disabled = idx <= 0;
+    el<HTMLButtonElement>('nat-preview-next').disabled = idx >= this.cachedFiles.length - 1;
+    el('nat-preview-copy').onclick = async () => {
+      await navigator.clipboard.writeText(f.url);
+      this.toast('Link copied.', 'success');
+    };
+    el('nat-preview-open').onclick = () => void openUrl(f.url);
+
+    const body = el('nat-preview-body');
+    body.innerHTML = '';
+    if (IMG_EXTS.has(ext)) {
+      const img = document.createElement('img');
+      img.src = raw;
+      img.alt = f.original_name;
+      body.appendChild(img);
+    } else if (VID_EXTS.has(ext)) {
+      const v = document.createElement('video');
+      v.src = raw;
+      v.controls = true;
+      v.autoplay = true;
+      v.playsInline = true;
+      body.appendChild(v);
+    } else if (AUD_EXTS.has(ext)) {
+      const a = document.createElement('audio');
+      a.src = raw;
+      a.controls = true;
+      a.autoplay = true;
+      body.appendChild(a);
+    } else {
+      const fr = document.createElement('iframe');
+      fr.className = 'modal-frame';
+      fr.src = f.url;
+      body.appendChild(fr);
+    }
+    el('nat-preview-modal').classList.remove('hidden');
+  }
+
+  private closePreview(): void {
+    this.previewIndex = -1;
+    el('nat-preview-modal').classList.add('hidden');
+    el('nat-preview-body').innerHTML = '';
+  }
+
   private renderFiles(): void {
-    const q = el<HTMLInputElement>('files-filter').value.trim().toLowerCase();
+    this.applyGridClasses();
     const container = el('history-list');
     container.innerHTML = '';
-    const items = this.cachedFiles.filter(
-      (f) => !q || f.original_name.toLowerCase().includes(q) || f.slug.toLowerCase().includes(q),
-    );
-    if (!items.length) {
-      container.innerHTML = '<p class="muted">No files found.</p>';
+    if (!this.cachedFiles.length) {
+      container.innerHTML = '<p class="muted">No files matched your filters.</p>';
+      this.renderPagination();
       return;
     }
-    for (const f of items) {
-      const row = document.createElement('div');
-      row.className = 'history-row';
+    this.cachedFiles.forEach((f, idx) => {
+      const card = document.createElement('article');
+      card.className = 'file-card';
+      const thumb = this.buildThumb(f);
+      thumb.onclick = () => this.openPreviewAt(idx);
+
+      const body = document.createElement('div');
+      body.className = 'card-body';
+
+      const info = document.createElement('div');
+      info.style.minWidth = '0';
+      const title = document.createElement('div');
+      title.className = 'card-title-text';
+      title.title = f.original_name;
+      title.textContent = f.original_name;
+      title.onclick = () => this.openPreviewAt(idx);
 
       const meta = document.createElement('div');
-      meta.className = 'history-meta';
-      const name = document.createElement('span');
-      name.className = 'history-name';
-      name.textContent = f.original_name;
-      const sub = document.createElement('span');
-      sub.className = 'history-sub';
-      sub.textContent = `${fmtBytes(f.size_bytes)} · ${f.view_count} views · ${f.created_at}${f.deleted_at ? ' · IN TRASH' : ''}`;
-      meta.append(name, sub);
+      meta.className = 'card-meta-row';
+      meta.innerHTML = `<span>${fmtBytes(f.size_bytes)} · ${f.view_count} views</span><span>${(f.created_at || '').slice(0, 10)}${f.deleted_at ? ' · TRASH' : ''}</span>`;
+      info.append(title, meta);
 
       const actions = document.createElement('div');
-      actions.className = 'history-actions';
+      actions.className = 'card-actions';
       if (!f.deleted_at) {
+        const prevBtn = document.createElement('button');
+        prevBtn.className = 'btn btn-ghost btn-sm';
+        prevBtn.type = 'button';
+        prevBtn.textContent = 'Preview';
+        prevBtn.onclick = () => this.openPreviewAt(idx);
+
         const copyBtn = document.createElement('button');
         copyBtn.className = 'btn btn-ghost btn-sm';
         copyBtn.type = 'button';
@@ -223,12 +440,6 @@ export class ServerPanelController {
           await navigator.clipboard.writeText(f.url);
           this.toast('Link copied.', 'success');
         };
-
-        const openBtn = document.createElement('button');
-        openBtn.className = 'btn btn-ghost btn-sm';
-        openBtn.type = 'button';
-        openBtn.textContent = 'Open';
-        openBtn.onclick = () => void openUrl(f.url);
 
         const delBtn = document.createElement('button');
         delBtn.className = 'btn btn-danger btn-sm';
@@ -239,7 +450,7 @@ export class ServerPanelController {
           this.toast('Moved to trash.', 'info');
           await this.loadFiles();
         };
-        actions.append(copyBtn, openBtn, delBtn);
+        actions.append(prevBtn, copyBtn, delBtn);
       } else {
         const restBtn = document.createElement('button');
         restBtn.className = 'btn btn-ghost btn-sm';
@@ -261,15 +472,16 @@ export class ServerPanelController {
         };
         actions.append(restBtn, purgeBtn);
       }
-      row.append(meta, actions);
-      container.appendChild(row);
-    }
+      body.append(info, actions);
+      card.append(thumb, body);
+      container.appendChild(card);
+    });
+    this.renderPagination();
   }
 
-  private renderMarkdownList(): void {
+  private renderMarkdownList(mds: ServerFile[]): void {
     const list = el('nat-md-list');
     list.innerHTML = '';
-    const mds = this.cachedFiles.filter((f) => !f.deleted_at && f.extension === 'md');
     if (!mds.length) {
       list.innerHTML = '<p class="muted">No Markdown files yet.</p>';
       return;
@@ -597,9 +809,63 @@ export class ServerPanelController {
   }
 
   private wireControls(): void {
-    el('files-filter').oninput = () => this.renderFiles();
-    el('files-show-trash').onchange = () => void this.loadFiles();
-    el('btn-refresh-md').onclick = () => void this.loadFiles();
+    el('files-filter').oninput = () => {
+      window.clearTimeout(this.searchTimer);
+      this.searchTimer = window.setTimeout(() => {
+        this.filesMeta.page = 1;
+        void this.loadFiles();
+      }, 220);
+    };
+    el('files-type').onchange = () => {
+      this.filesMeta.page = 1;
+      void this.loadFiles();
+    };
+    el('files-sort').onchange = () => {
+      this.filesMeta.page = 1;
+      void this.loadFiles();
+    };
+    el('files-limit').onchange = () => {
+      this.filesMeta.page = 1;
+      void this.loadFiles();
+    };
+    el('files-show-trash').onchange = () => {
+      this.filesMeta.page = 1;
+      void this.loadFiles();
+    };
+    el('nat-view-grid').onclick = () => {
+      this.viewMode = 'grid';
+      localStorage.setItem('7db_nat_view', 'grid');
+      this.applyGridClasses();
+    };
+    el('nat-view-list').onclick = () => {
+      this.viewMode = 'list';
+      localStorage.setItem('7db_nat_view', 'list');
+      this.applyGridClasses();
+    };
+    document.querySelectorAll<HTMLButtonElement>('#nat-size-group .seg-btn').forEach((b) => {
+      b.onclick = () => {
+        this.thumbSize = (b.dataset.size as 'sm' | 'md' | 'lg') || 'md';
+        localStorage.setItem('7db_nat_size', this.thumbSize);
+        this.applyGridClasses();
+      };
+    });
+
+    el('nat-preview-prev').onclick = () => this.openPreviewAt(this.previewIndex - 1);
+    el('nat-preview-next').onclick = () => this.openPreviewAt(this.previewIndex + 1);
+    el('nat-preview-close').onclick = () => this.closePreview();
+    el('nat-preview-modal').onclick = (ev) => {
+      if (ev.target === el('nat-preview-modal')) this.closePreview();
+    };
+    window.addEventListener('keydown', (ev) => {
+      if (this.previewIndex < 0) return;
+      if (ev.key === 'Escape') this.closePreview();
+      else if (ev.key === 'ArrowLeft' && this.previewIndex > 0)
+        this.openPreviewAt(this.previewIndex - 1);
+      else if (ev.key === 'ArrowRight' && this.previewIndex < this.cachedFiles.length - 1)
+        this.openPreviewAt(this.previewIndex + 1);
+    });
+
+    el('btn-refresh-md').onclick = () => void this.loadMarkdownLibrary();
     el('btn-refresh-websites').onclick = () => void this.loadWebsites();
     el('btn-refresh-mail').onclick = () => void this.loadMail();
     el('btn-nat-webmail').onclick = () => {
