@@ -86,6 +86,7 @@ pub fn build_router(state: AppState) -> Router {
         // Admin Panel API
         .route("/web/admin/overview", get(api::admin_overview))
         .route("/web/admin/check-update", get(api::admin_check_update))
+        .route("/web/admin/install-update", post(api::admin_install_update))
         .route("/web/admin/settings", put(api::admin_save_settings))
         .route("/web/admin/users/{id}", patch(api::admin_update_user))
         .route("/web/admin/mail", get(api::admin_mail_directory))

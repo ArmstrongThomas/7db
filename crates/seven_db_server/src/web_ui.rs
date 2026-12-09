@@ -414,8 +414,12 @@ th { color: var(--muted); font-weight: 600; }
       <form id="apane-general" class="panel" style="display:flex;flex-direction:column;gap:14px;">
         <div class="between">
           <h2>Server Settings</h2>
-          <button id="btn-adm-check-update" class="btn sm" type="button">Check Server Updates</button>
+          <div class="row">
+            <button id="btn-adm-check-update" class="btn sm" type="button">Check Server Updates</button>
+            <button id="btn-adm-install-update" class="btn primary sm hidden" type="button">Install Server Update</button>
+          </div>
         </div>
+        <div id="adm-update-notes" class="panel hidden" style="padding:10px 12px;background:var(--bg);font-size:12.5px;white-space:pre-wrap;max-height:140px;overflow:auto;"></div>
         <div class="grid2">
           <label><span>Site Name</span><input id="adm-site-name" type="text" required /></label>
           <label><span>Public Base URL</span><input id="adm-public-url" type="url" required /></label>
@@ -1602,10 +1606,37 @@ $('adm-audit-search').oninput = renderAdminAudit;
 $('btn-adm-check-update').onclick = async () => {
   try {
     const res = await api('/web/admin/check-update');
-    if (res.update_available) toast(`Server update v${res.latest_version} available!`);
-    else if (res.latest_version) toast(`Server is up to date (v${res.current_version}).`);
-    else toast(`Server v${res.current_version} (no GitHub releases published yet).`);
+    const notesBox = $('adm-update-notes');
+    const installBtn = $('btn-adm-install-update');
+    if (res.update_available) {
+      toast(`Server update v${res.latest_version} available (current v${res.current_version})!`);
+      installBtn.textContent = `Install v${res.latest_version}`;
+      installBtn.classList.remove('hidden');
+      if (res.notes && res.notes.trim()) {
+        notesBox.textContent = res.notes.trim();
+        notesBox.classList.remove('hidden');
+      }
+    } else if (res.latest_version) {
+      toast(`Server is up to date (v${res.current_version}).`);
+      installBtn.classList.add('hidden');
+      notesBox.classList.add('hidden');
+    } else {
+      toast(`Server v${res.current_version} (no GitHub releases published yet).`);
+    }
   } catch (e) { toast('Update check failed: ' + e.message, 'error'); }
+};
+$('btn-adm-install-update').onclick = async () => {
+  if (!confirm('Download and install the latest server binary and restart now?')) return;
+  const btn = $('btn-adm-install-update');
+  btn.disabled = true; btn.textContent = 'Updating…';
+  try {
+    const res = await api('/web/admin/install-update', { method: 'POST' });
+    toast(res.message || 'Server updated! Reloading…');
+    setTimeout(() => window.location.reload(), 3500);
+  } catch (e) {
+    toast('Server update failed: ' + e.message, 'error');
+    btn.disabled = false; btn.textContent = 'Install Server Update';
+  }
 };
 
 // Plaintext / Code editor modal

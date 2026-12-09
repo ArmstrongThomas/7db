@@ -118,9 +118,17 @@ function setLastUpload(url: string): void {
 }
 
 function showUpdateBanner(res: UpdateCheckResult): void {
-  pendingUpdateUrl = res.download_url || res.release_url || '';
+  pendingUpdateUrl = res.release_url || res.download_url || '';
   const ver = res.latest_version ? `v${res.latest_version}` : 'a newer release';
   el('update-banner-text').textContent = `Update available: ${ver} (current: v${res.current_version})`;
+  const notesEl = el('update-banner-notes');
+  const trimmedNotes = (res.notes || '').trim();
+  if (trimmedNotes) {
+    notesEl.textContent = trimmedNotes;
+    notesEl.classList.remove('hidden');
+  } else {
+    notesEl.classList.add('hidden');
+  }
   el('update-banner').classList.remove('hidden');
 }
 
@@ -392,7 +400,22 @@ function wireEvents(): void {
     await invoke<boolean>('cancel_active_upload');
   };
 
-  el('btn-download-update').onclick = () => {
+  el('btn-download-update').onclick = async () => {
+    const btn = el<HTMLButtonElement>('btn-download-update');
+    btn.disabled = true;
+    btn.textContent = 'Downloading…';
+    try {
+      const msg = await invoke<string>('install_update');
+      showToast(msg, 'success');
+    } catch (err) {
+      showToast(`Auto-update failed: ${String(err)}`, 'error');
+      if (pendingUpdateUrl) void openUrl(pendingUpdateUrl);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Install Update';
+    }
+  };
+  el('btn-open-release').onclick = () => {
     if (pendingUpdateUrl) void openUrl(pendingUpdateUrl);
   };
   el('btn-dismiss-update').onclick = () => {

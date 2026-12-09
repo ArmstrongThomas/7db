@@ -749,7 +749,7 @@ pub async fn admin_check_update(
 ) -> Result<Json<seven_db_core::UpdateCheckResult>, (StatusCode, String)> {
     let _admin =
         require_admin(&state, &jar, &headers).map_err(|s| (s, "Admin required".to_string()))?;
-    let res = seven_db_core::check_github_release(
+    let res = seven_db_core::check_github_server_release(
         seven_db_core::DEFAULT_UPDATE_REPO,
         env!("CARGO_PKG_VERSION"),
         None,
@@ -757,6 +757,96 @@ pub async fn admin_check_update(
     .await
     .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
     Ok(Json(res))
+}
+
+pub async fn admin_install_update(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let admin =
+        require_admin(&state, &jar, &headers).map_err(|s| (s, "Admin required".to_string()))?;
+    let res = seven_db_core::check_github_server_release(
+        seven_db_core::DEFAULT_UPDATE_REPO,
+        env!("CARGO_PKG_VERSION"),
+        None,
+    )
+    .await
+    .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+
+    let (Some(download_url), Some(asset_name)) = (res.download_url.clone(), res.asset_name.clone())
+    else {
+        return Err((
+            StatusCode::NOT_FOUND,
+            "No matching server binary found in the latest GitHub release.".to_string(),
+        ));
+    };
+    if !asset_name.to_ascii_lowercase().starts_with("seven_db_server") {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("Release asset '{asset_name}' is not a server binary."),
+        ));
+    }
+
+    let bytes = seven_db_core::download_asset_bytes(&download_url, None)
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("Download failed: {e}")))?;
+
+    let current_exe = std::env::current_exe()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let staged = current_exe.with_extension("new");
+    let backup = current_exe.with_extension("old");
+
+    tokio::fs::write(&staged, &bytes)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Write failed: {e}")))?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755));
+    }
+
+    if backup.exists() {
+        let _ = std::fs::remove_file(&backup);
+    }
+    std::fs::rename(&current_exe, &backup).map_err(|e| {
+        let _ = std::fs::remove_file(&staged);
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed rotating current binary: {e}"),
+        )
+    })?;
+    if let Err(e) = std::fs::rename(&staged, &current_exe) {
+        let _ = std::fs::rename(&backup, &current_exe);
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed installing new binary: {e}"),
+        ));
+    }
+
+    let ver = res.latest_version.clone().unwrap_or_else(|| "latest".into());
+    state.db.log_audit(
+        Some(&admin.email),
+        "server_updated",
+        &format!("Installed {asset_name} (v{ver})"),
+    );
+
+    // Spawn the newly installed binary with the same args after flushing this HTTP response, then exit
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let restart_exe = current_exe.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        let _ = std::process::Command::new(&restart_exe).args(&args).spawn();
+        std::process::exit(0);
+    });
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "version": ver,
+        "asset": asset_name,
+        "message": format!("Updated to v{ver}! Server is restarting…")
+    })))
 }
 
 pub async fn admin_overview(

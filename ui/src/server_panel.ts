@@ -1388,15 +1388,19 @@ export class ServerPanelController {
           latest_version: string | null;
           update_available: boolean;
           release_url: string | null;
+          notes?: string | null;
         }>('GET', 'web/admin/check-update');
+        const installBtn = el<HTMLButtonElement>('btn-nat-adm-install-update');
         if (res.update_available) {
           this.toast(
             `Server update v${res.latest_version} available (current v${res.current_version}).`,
             'success',
           );
-          if (res.release_url) void openUrl(res.release_url);
+          installBtn.textContent = `Install v${res.latest_version}`;
+          installBtn.classList.remove('hidden');
         } else if (res.latest_version) {
           this.toast(`Server is up to date (v${res.current_version}).`, 'info');
+          installBtn.classList.add('hidden');
         } else {
           this.toast(
             `Server v${res.current_version} (no GitHub releases published yet).`,
@@ -1405,6 +1409,23 @@ export class ServerPanelController {
         }
       } catch (err) {
         this.toast(`Server update check failed: ${String(err)}`, 'error');
+      }
+    };
+
+    el('btn-nat-adm-install-update').onclick = async () => {
+      if (!window.confirm('Download and install the latest server binary and restart the server?')) return;
+      const btn = el<HTMLButtonElement>('btn-nat-adm-install-update');
+      btn.disabled = true;
+      btn.textContent = 'Updating…';
+      try {
+        const res = await webReq<{ message?: string }>('POST', 'web/admin/install-update');
+        this.toast(res.message || 'Server updated and restarting!', 'success');
+        btn.classList.add('hidden');
+      } catch (err) {
+        this.toast(`Server update failed: ${String(err)}`, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Install Server Update';
       }
     };
 

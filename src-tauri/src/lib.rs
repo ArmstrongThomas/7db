@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use seven_db_core::{
-    check_github_release, ApiClient, ClientConfig, HistoryItem, SoundEffect, UpdateCheckResult,
-    UploadResponse, DEFAULT_UPDATE_REPO,
+    check_github_release, download_asset_bytes, ApiClient, ClientConfig, HistoryItem, SoundEffect,
+    UpdateCheckResult, UploadResponse, DEFAULT_UPDATE_REPO,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -181,6 +181,123 @@ async fn check_for_updates(state: State<'_, AppState>) -> Result<UpdateCheckResu
     )
     .await
     .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn install_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let proxy = state
+        .config
+        .lock()
+        .map_err(|e| e.to_string())?
+        .proxy_url
+        .clone();
+    let res = check_github_release(
+        DEFAULT_UPDATE_REPO,
+        env!("CARGO_PKG_VERSION"),
+        proxy.as_deref(),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let download_url = res
+        .download_url
+        .ok_or_else(|| "No compatible installer found for this platform.".to_string())?;
+    let asset_name = res
+        .asset_name
+        .unwrap_or_else(|| "7DataBin-update".to_string());
+
+    // On Android (or if only the release page URL matched), open the direct APK / release URL
+    // so the OS handles download + installation natively.
+    #[cfg(not(desktop))]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        app.opener()
+            .open_url(&download_url, None::<&str>)
+            .map_err(|e| e.to_string())?;
+        return Ok("Opened APK download in Android installer.".to_string());
+    }
+
+    #[cfg(desktop)]
+    {
+        let lower = asset_name.to_ascii_lowercase();
+        let is_direct_installer = lower.ends_with(".exe")
+            || lower.ends_with(".msi")
+            || lower.ends_with(".appimage")
+            || lower.ends_with(".deb")
+            || lower.ends_with(".rpm")
+            || lower.ends_with(".dmg");
+        if !is_direct_installer {
+            let _ = app.opener().open_url(&download_url, None::<&str>);
+            return Ok("Opened release page in browser.".to_string());
+        }
+
+        let bytes = download_asset_bytes(&download_url, proxy.as_deref())
+            .await
+            .map_err(|e| format!("Failed downloading update: {e}"))?;
+
+        let update_dir = std::env::temp_dir().join("7DataBin-update");
+        std::fs::create_dir_all(&update_dir).map_err(|e| e.to_string())?;
+        let target_path = update_dir.join(&asset_name);
+        tokio::fs::write(&target_path, &bytes)
+            .await
+            .map_err(|e| format!("Failed saving update installer: {e}"))?;
+
+        #[cfg(target_os = "windows")]
+        {
+            if lower.ends_with(".msi") {
+                std::process::Command::new("msiexec")
+                    .arg("/i")
+                    .arg(&target_path)
+                    .spawn()
+                    .map_err(|e| format!("Failed to launch MSI installer: {e}"))?;
+            } else {
+                std::process::Command::new(&target_path)
+                    .spawn()
+                    .map_err(|e| format!("Failed to launch installer: {e}"))?;
+            }
+            let app_exit = app.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+                app_exit.exit(0);
+            });
+            return Ok(format!("Launching {asset_name}…"));
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if lower.ends_with(".appimage") {
+                let _ = std::fs::set_permissions(&target_path, std::fs::Permissions::from_mode(0o755));
+                if let Ok(cur_appimage) = std::env::var("APPIMAGE") {
+                    let cur_path = PathBuf::from(&cur_appimage);
+                    let staged = cur_path.with_extension("AppImage.new");
+                    if std::fs::copy(&target_path, &staged).is_ok() {
+                        let _ = std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755));
+                        if std::fs::rename(&staged, &cur_path).is_ok() {
+                            let _ = std::process::Command::new(&cur_path).spawn();
+                            let app_exit = app.clone();
+                            tauri::async_runtime::spawn(async move {
+                                tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+                                app_exit.exit(0);
+                            });
+                            return Ok("Updated AppImage and restarting…".to_string());
+                        }
+                    }
+                }
+            }
+            let _ = std::process::Command::new("xdg-open").arg(&target_path).spawn();
+            return Ok(format!("Downloaded {asset_name} — opening installer…"));
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("open").arg(&target_path).spawn();
+            return Ok(format!("Opened {asset_name}."));
+        }
+    }
 }
 
 #[tauri::command]
@@ -1020,6 +1137,7 @@ pub fn run() {
         toggle_uploads_disabled,
         test_sound,
         check_for_updates,
+        install_update,
         sign_in,
         register_account,
         sign_out,
@@ -1054,6 +1172,7 @@ pub fn run() {
         toggle_uploads_disabled,
         test_sound,
         check_for_updates,
+        install_update,
         sign_in,
         register_account,
         sign_out,

@@ -25,10 +25,16 @@
       </header>
 
       <div id="update-banner" class="update-banner hidden" role="status">
-        <span id="update-banner-text">A new version of 7DataBin is available.</span>
-        <div class="last-upload-actions">
-          <button id="btn-download-update" class="btn btn-primary btn-sm" type="button">Download</button>
-          <button id="btn-dismiss-update" class="btn btn-ghost btn-sm" type="button">Dismiss</button>
+        <div class="update-banner-main">
+          <div class="update-banner-head">
+            <strong id="update-banner-text">A new version of 7DataBin is available.</strong>
+            <div class="last-upload-actions">
+              <button id="btn-download-update" class="btn btn-primary btn-sm" type="button">Install Update</button>
+              <button id="btn-open-release" class="btn btn-ghost btn-sm" type="button">Release Notes</button>
+              <button id="btn-dismiss-update" class="btn btn-ghost btn-sm" type="button">Dismiss</button>
+            </div>
+          </div>
+          <pre id="update-banner-notes" class="update-notes hidden"></pre>
         </div>
       </div>
 
@@ -260,7 +266,10 @@
           <form id="nat-admin-settings-form" class="panel form-grid nat-admin-sub" data-sub="general">
             <div class="pane-head" style="margin-bottom:0;">
               <h2>Server Policy &amp; Stalwart Mail</h2>
-              <button id="btn-nat-adm-check-update" class="btn btn-ghost btn-sm" type="button">Check Server Updates</button>
+              <div class="row-actions">
+                <button id="btn-nat-adm-check-update" class="btn btn-ghost btn-sm" type="button">Check Server Updates</button>
+                <button id="btn-nat-adm-install-update" class="btn btn-primary btn-sm hidden" type="button">Install Server Update</button>
+              </div>
             </div>
             <div class="two-col">
               <label><span>Site Name</span><input id="nat-adm-site" type="text" required /></label>

@@ -19,6 +19,7 @@ pub struct UpdateCheckResult {
     pub release_name: Option<String>,
     pub release_url: Option<String>,
     pub download_url: Option<String>,
+    pub asset_name: Option<String>,
     pub notes: Option<String>,
     pub published_at: Option<String>,
 }
@@ -76,6 +77,7 @@ pub async fn check_github_release(
             release_name: None,
             release_url: Some(format!("https://github.com/{trimmed_repo}/releases")),
             download_url: None,
+            asset_name: None,
             notes: None,
             published_at: None,
         });
@@ -83,10 +85,72 @@ pub async fn check_github_release(
 
     let resp = resp.error_for_status()?;
     let release: GhRelease = resp.json().await?;
-    Ok(evaluate_release(current_version, release))
+    Ok(evaluate_release(current_version, release, false))
 }
 
-fn evaluate_release(current_version: &str, release: GhRelease) -> UpdateCheckResult {
+pub async fn check_github_server_release(
+    repo: &str,
+    current_version: &str,
+    proxy_url: Option<&str>,
+) -> Result<UpdateCheckResult, CoreError> {
+    let trimmed_repo = repo.trim().trim_matches('/');
+    if !trimmed_repo.contains('/') {
+        return Err(CoreError::InvalidServerUrl(format!(
+            "Invalid GitHub repository '{repo}' (expected owner/name)"
+        )));
+    }
+
+    let url = format!("https://api.github.com/repos/{trimmed_repo}/releases/latest");
+    let mut builder = reqwest::Client::builder()
+        .user_agent(concat!("7DataBin/", env!("CARGO_PKG_VERSION")));
+    if let Some(raw_proxy) = proxy_url.map(str::trim).filter(|s| !s.is_empty()) {
+        builder = builder.proxy(reqwest::Proxy::all(raw_proxy)?);
+    }
+    let http = builder.build()?;
+    let resp = http
+        .get(url)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await?;
+
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(UpdateCheckResult {
+            current_version: current_version.to_string(),
+            latest_version: None,
+            update_available: false,
+            release_name: None,
+            release_url: Some(format!("https://github.com/{trimmed_repo}/releases")),
+            download_url: None,
+            asset_name: None,
+            notes: None,
+            published_at: None,
+        });
+    }
+
+    let resp = resp.error_for_status()?;
+    let release: GhRelease = resp.json().await?;
+    Ok(evaluate_release(current_version, release, true))
+}
+
+pub async fn download_asset_bytes(
+    download_url: &str,
+    proxy_url: Option<&str>,
+) -> Result<Vec<u8>, CoreError> {
+    let mut builder = reqwest::Client::builder()
+        .user_agent(concat!("7DataBin/", env!("CARGO_PKG_VERSION")));
+    if let Some(raw_proxy) = proxy_url.map(str::trim).filter(|s| !s.is_empty()) {
+        builder = builder.proxy(reqwest::Proxy::all(raw_proxy)?);
+    }
+    let http = builder.build()?;
+    let resp = http.get(download_url).send().await?.error_for_status()?;
+    Ok(resp.bytes().await?.to_vec())
+}
+
+fn evaluate_release(
+    current_version: &str,
+    release: GhRelease,
+    for_server: bool,
+) -> UpdateCheckResult {
     let latest_clean = release
         .tag_name
         .trim()
@@ -104,7 +168,13 @@ fn evaluate_release(current_version: &str, release: GhRelease) -> UpdateCheckRes
         })
         .collect();
 
-    let download_url = pick_platform_asset(&assets)
+    let picked = if for_server {
+        pick_server_asset(&assets)
+    } else {
+        pick_platform_asset(&assets)
+    };
+    let asset_name = picked.map(|a| a.name.clone());
+    let download_url = picked
         .map(|a| a.download_url.clone())
         .or_else(|| Some(release.html_url.clone()));
 
@@ -115,14 +185,28 @@ fn evaluate_release(current_version: &str, release: GhRelease) -> UpdateCheckRes
         release_name: release.name,
         release_url: Some(release.html_url),
         download_url,
+        asset_name,
         notes: release.body,
         published_at: release.published_at,
     }
 }
 
+fn pick_server_asset(assets: &[ReleaseAsset]) -> Option<&ReleaseAsset> {
+    #[cfg(target_os = "windows")]
+    let target = "seven_db_server-windows";
+    #[cfg(target_os = "linux")]
+    let target = "seven_db_server-linux";
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    let target = "seven_db_server";
+
+    assets
+        .iter()
+        .find(|a| a.name.to_ascii_lowercase().starts_with(target))
+}
+
 fn pick_platform_asset(assets: &[ReleaseAsset]) -> Option<&ReleaseAsset> {
     #[cfg(target_os = "windows")]
-    let suffixes = [".msi", "-setup.exe", ".exe"];
+    let suffixes = ["-setup.exe", ".msi", ".exe"];
     #[cfg(target_os = "linux")]
     let suffixes = [".AppImage", ".deb", ".rpm", ".tar.gz"];
     #[cfg(target_os = "macos")]
@@ -139,10 +223,10 @@ fn pick_platform_asset(assets: &[ReleaseAsset]) -> Option<&ReleaseAsset> {
 
     for suffix in suffixes {
         let lower_suffix = suffix.to_ascii_lowercase();
-        if let Some(asset) = assets
-            .iter()
-            .find(|a| a.name.to_ascii_lowercase().ends_with(&lower_suffix))
-        {
+        if let Some(asset) = assets.iter().find(|a| {
+            let lower = a.name.to_ascii_lowercase();
+            !lower.starts_with("seven_db_server") && lower.ends_with(&lower_suffix)
+        }) {
             return Some(asset);
         }
     }

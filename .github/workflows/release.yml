@@ -23,7 +23,7 @@ jobs:
               --repo "${{ github.repository }}" \
               --draft \
               --title "7DataBin ${{ github.ref_name }}" \
-              --notes "Automated cross-platform release built via GitHub Actions (Windows, Linux, Android APK, and Self-Hosted Server)."
+              --generate-notes
 
   publish-tauri:
     needs: [create-draft]
