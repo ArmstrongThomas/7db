@@ -215,7 +215,9 @@ async function refreshTargets(): Promise<void> {
       winSelect.appendChild(opt);
     }
   } catch {
-    // Non-desktop or permission-restricted environments may not list monitors/windows.
+    // Non-desktop (Android) environments: hide desktop-only capture cards and monitor/window pickers.
+    document.querySelector('.capture-grid')?.classList.add('hidden');
+    document.querySelector('.target-bar')?.classList.add('hidden');
   }
 }
 

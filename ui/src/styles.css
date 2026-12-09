@@ -494,3 +494,27 @@ kbd {
   gap: 6px;
   flex-shrink: 0;
 }
+
+@media (max-width: 640px) {
+  .app-shell {
+    padding: 14px;
+  }
+
+  .topbar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .capture-grid,
+  .two-col,
+  .three-col {
+    grid-template-columns: 1fr;
+  }
+
+  .target-row,
+  .last-upload,
+  .history-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

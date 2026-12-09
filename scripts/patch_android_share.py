@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Patch generated Tauri Android project to accept ACTION_SEND share intents."""
+from pathlib import Path
+import re
+import sys
+
+MANIFEST = Path("src-tauri/gen/android/app/src/main/AndroidManifest.xml")
+MAIN_ACTIVITY = Path("src-tauri/gen/android/app/src/main/java/pw/7db/client/MainActivity.kt")
+
+INTENT_FILTER = """            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>"""
+
+KOTLIN_ACTIVITY = """package pw.7db.client
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.util.Base64
+import android.webkit.WebView
+import org.json.JSONObject
+
+class MainActivity : TauriActivity() {
+  private var webViewRef: WebView? = null
+  private var pendingShareJs: String? = null
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    handleShareIntent(intent)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    handleShareIntent(intent)
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    webViewRef = webView
+    pendingShareJs?.let { js ->
+      webView.postDelayed({ webView.evaluateJavascript(js, null) }, 600)
+      pendingShareJs = null
+    }
+  }
+
+  private fun handleShareIntent(intent: Intent?) {
+    if (intent?.action != Intent.ACTION_SEND) return
+    val mimeType = intent.type ?: "application/octet-stream"
+
+    val payload: Triple<String, String, ByteArray>? =
+      if (mimeType.startsWith("text/") && intent.hasExtra(Intent.EXTRA_TEXT)) {
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        Triple("shared_${System.currentTimeMillis() / 1000}.txt", "text/plain; charset=utf-8", text.toByteArray(Charsets.UTF_8))
+      } else {
+        @Suppress("DEPRECATION")
+        val uri: Uri = intent.getParcelableExtra(Intent.EXTRA_STREAM) ?: return
+        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return
+        val name = queryDisplayName(uri) ?: "shared_${System.currentTimeMillis() / 1000}.bin"
+        Triple(name, mimeType, bytes)
+      }
+
+    val (filename, mime, bytes) = payload ?: return
+    val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+    val json = JSONObject()
+      .put("filename", filename)
+      .put("mimeType", mime)
+      .put("base64", b64)
+      .toString()
+
+    val js = \"\"\"
+      (function() {
+        const d = $json;
+        const bin = atob(d.base64);
+        const arr = new Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        window.dispatchEvent(new CustomEvent('android-share', {
+          detail: { filename: d.filename, mimeType: d.mimeType, bytes: arr }
+        }));
+      })();
+    \"\"\".trimIndent()
+
+    val wv = webViewRef
+    if (wv != null) {
+      wv.post { wv.evaluateJavascript(js, null) }
+    } else {
+      pendingShareJs = js
+    }
+  }
+
+  private fun queryDisplayName(uri: Uri): String? {
+    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+      if (cursor.moveToFirst()) {
+        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (idx >= 0) return cursor.getString(idx)
+      }
+    }
+    return null
+  }
+}
+"""
+
+
+def main() -> int:
+    if not MANIFEST.is_file():
+        print(f"Manifest not found at {MANIFEST}", file=sys.stderr)
+        return 1
+
+    text = MANIFEST.read_text(encoding="utf-8")
+    if "android.intent.action.SEND" not in text:
+        updated, count = re.subn(
+            r"(</intent-filter>)",
+            r"\1\n" + INTENT_FILTER,
+            text,
+            count=1,
+        )
+        if count == 0:
+            print("Could not locate </intent-filter> in AndroidManifest.xml", file=sys.stderr)
+            return 1
+        MANIFEST.write_text(updated, encoding="utf-8")
+        print("Patched AndroidManifest.xml with ACTION_SEND intent-filter")
+
+    # Find MainActivity.kt (package folder may vary slightly with underscores)
+    candidates = list(Path("src-tauri/gen/android/app/src/main/java").rglob("MainActivity.kt"))
+    if not candidates:
+        print("MainActivity.kt not found", file=sys.stderr)
+        return 1
+    activity_path = candidates[0]
+    existing = activity_path.read_text(encoding="utf-8")
+    pkg_match = re.search(r"^package\s+([\w.]+)", existing, re.MULTILINE)
+    pkg = pkg_match.group(1) if pkg_match else "pw.7db.client"
+    activity_path.write_text(
+        KOTLIN_ACTIVITY.replace("package pw.7db.client", f"package {pkg}", 1),
+        encoding="utf-8",
+    )
+    print(f"Patched {activity_path} (package {pkg}) with ACTION_SEND share handler")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
