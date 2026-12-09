@@ -10,7 +10,22 @@ permissions:
   contents: write
 
 jobs:
+  create-draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 || \
+            gh release create "${GITHUB_REF_NAME}" \
+              --draft \
+              --title "7DataBin ${GITHUB_REF_NAME}" \
+              --notes "Automated cross-platform release built via GitHub Actions (Windows, Linux, Android APK, and Self-Hosted Server)."
+
   publish-tauri:
+    needs: [create-draft]
     strategy:
       fail-fast: false
       matrix:
@@ -54,7 +69,7 @@ jobs:
       - name: Install UI dependencies
         run: npm --prefix ui ci
 
-      - name: Build and publish Tauri release artifacts
+      - name: Build and upload Tauri release artifacts to draft
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -62,12 +77,13 @@ jobs:
           projectPath: .
           tagName: ${{ github.ref_name }}
           releaseName: '7DataBin ${{ github.ref_name }}'
-          releaseBody: 'Automated cross-platform release built via GitHub Actions. Download the installer for your OS below.'
-          releaseDraft: false
+          releaseBody: 'Automated cross-platform release built via GitHub Actions (Windows, Linux, Android APK, and Self-Hosted Server).'
+          releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
 
   publish-server:
+    needs: [create-draft]
     if: startsWith(github.ref, 'refs/tags/v')
     strategy:
       fail-fast: false
@@ -92,7 +108,63 @@ jobs:
         shell: bash
         run: cp "${{ matrix.bin }}" "${{ matrix.asset }}"
 
-      - name: Upload server binary to GitHub Release
+      - name: Upload server binary to draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${GITHUB_REF_NAME}" "${{ matrix.asset }}" --clobber
+
+  publish-android:
+    needs: [create-draft]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configure Android SDK and NDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          yes | "$SDKMANAGER" "ndk;27.0.12077973" "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$SDK_ROOT/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Build Android APK (aarch64)
+        run: |
+          npm --prefix ui ci
+          npm --prefix ui run build
+          ./ui/node_modules/.bin/tauri android init --ci
+          python3 scripts/patch_android_share.py
+          ./ui/node_modules/.bin/tauri android build --apk --target aarch64 --debug
+          mkdir -p dist-android
+          find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" -exec cp {} dist-android/7DataBin-android-arm64.apk \;
+
+      - name: Upload APK to draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${GITHUB_REF_NAME}" dist-android/7DataBin-android-arm64.apk --clobber
+
+  finalize-release:
+    needs: [publish-tauri, publish-server, publish-android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish GitHub Release once all assets are attached
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "${GITHUB_REF_NAME}" --draft=false
