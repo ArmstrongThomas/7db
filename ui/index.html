@@ -202,80 +202,66 @@
 
         <!-- Markdown Pane -->
         <section id="pane-markdown" class="pane hidden">
-          <div class="panel form-grid" style="margin-bottom:12px;">
-            <div class="pane-head" style="margin-bottom:0;">
-              <h2 id="nat-md-heading">Create Markdown Document</h2>
-              <button id="btn-nat-md-new" class="btn btn-ghost btn-sm" type="button">New Draft</button>
-            </div>
-            <div class="target-row">
-              <input id="nat-md-filename" type="text" placeholder="notes.md" style="flex:1;" />
-              <button id="btn-nat-md-save" class="btn btn-primary" type="button">Publish Markdown</button>
-            </div>
-            <textarea id="nat-md-source" class="code-area" placeholder="# Write Markdown here…"></textarea>
-          </div>
           <div class="pane-head">
-            <h2>Markdown Library</h2>
-            <button id="btn-refresh-md" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+            <div>
+              <h2>Markdown Library</h2>
+              <p class="muted">Create and edit live-rendered Markdown documents with automatic revision backups.</p>
+            </div>
+            <div class="row-actions">
+              <button id="btn-nat-md-new" class="btn btn-primary btn-sm" type="button">+ New Document</button>
+              <button id="btn-refresh-md" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+            </div>
           </div>
-          <div id="nat-md-list" class="history-list"></div>
+          <div id="nat-md-list" class="card-grid"></div>
         </section>
 
         <!-- Websites Pane -->
         <section id="pane-websites" class="pane hidden">
-          <form id="nat-website-form" class="panel form-grid" style="margin-bottom:12px;">
-            <h2 style="margin:0;">Publish or Update Static Website (.zip)</h2>
-            <div class="two-col">
-              <label>
-                <span>Site Slug (optional)</span>
-                <input id="nat-ws-slug" type="text" placeholder="e.g. my-gallery" />
-              </label>
-              <label>
-                <span>Title (optional)</span>
-                <input id="nat-ws-title" type="text" placeholder="My Site" />
-              </label>
-            </div>
-            <label>
-              <span>ZIP Archive</span>
-              <input id="nat-ws-zip" type="file" accept=".zip" required />
-            </label>
-            <div>
-              <button class="btn btn-primary" type="submit">Publish Website</button>
-            </div>
-          </form>
           <div class="pane-head">
-            <h2>Hosted Websites</h2>
-            <button id="btn-refresh-websites" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+            <div>
+              <h2>Hosted Websites</h2>
+              <p class="muted">Deploy static HTML/CSS/JS bundles from a <code>.zip</code> archive.</p>
+            </div>
+            <div class="row-actions">
+              <button id="btn-nat-ws-new" class="btn btn-primary btn-sm" type="button">+ Publish Website</button>
+              <button id="btn-refresh-websites" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+            </div>
           </div>
-          <div id="nat-website-list" class="history-list"></div>
+          <div id="nat-website-list" class="card-grid"></div>
         </section>
 
         <!-- Mail Pane -->
         <section id="pane-mail" class="pane hidden">
           <div class="pane-head">
-            <h2>Mailboxes</h2>
+            <div>
+              <h2>Mailboxes</h2>
+              <p class="muted">Provision and manage Stalwart mailboxes on your domains.</p>
+            </div>
             <div class="row-actions">
-              <button id="btn-nat-webmail" class="btn btn-primary btn-sm hidden" type="button">Open Webmail</button>
+              <button id="btn-nat-mail-new" class="btn btn-primary btn-sm" type="button">+ Create Mailbox</button>
+              <button id="btn-nat-webmail" class="btn btn-ghost btn-sm hidden" type="button">Open Webmail</button>
               <button id="btn-refresh-mail" class="btn btn-ghost btn-sm" type="button">Refresh</button>
             </div>
           </div>
-          <div id="nat-mail-list" class="history-list" style="margin-bottom:12px;"></div>
-          <form id="nat-mail-form" class="panel form-grid">
-            <h2 style="margin:0;">Create Mailbox</h2>
-            <div class="two-col">
-              <label><span>Local Part (before @)</span><input id="nat-mc-local" type="text" placeholder="alex" required /></label>
-              <label><span>Domain</span><select id="nat-mc-domain" required></select></label>
-              <label><span>Display Name</span><input id="nat-mc-display" type="text" placeholder="Alex" /></label>
-              <label><span>Password (min 8 chars)</span><input id="nat-mc-pass" type="password" minlength="8" required /></label>
-            </div>
-            <div><button class="btn btn-primary" type="submit">Create Mailbox</button></div>
-          </form>
+          <div id="nat-mail-list" class="card-grid"></div>
         </section>
 
         <!-- Admin Pane -->
         <section id="pane-admin" class="pane hidden">
           <div id="nat-admin-stats" class="stats-grid" style="margin-bottom:12px;"></div>
-          <form id="nat-admin-settings-form" class="panel form-grid" style="margin-bottom:12px;">
-            <h2 style="margin:0;">Server Policy &amp; Stalwart Mail</h2>
+          <div class="subtabs" role="tablist">
+            <button class="subtab active" data-sub="general" type="button">General &amp; Mail</button>
+            <button class="subtab" data-sub="extensions" type="button">Allowed File Types</button>
+            <button class="subtab" data-sub="users" type="button">Users</button>
+            <button id="nat-subtab-mail" class="subtab hidden" data-sub="maildir" type="button">Mail Directory</button>
+            <button class="subtab" data-sub="audit" type="button">Audit Log</button>
+          </div>
+
+          <form id="nat-admin-settings-form" class="panel form-grid nat-admin-sub" data-sub="general">
+            <div class="pane-head" style="margin-bottom:0;">
+              <h2>Server Policy &amp; Stalwart Mail</h2>
+              <button id="btn-nat-adm-check-update" class="btn btn-ghost btn-sm" type="button">Check Server Updates</button>
+            </div>
             <div class="two-col">
               <label><span>Site Name</span><input id="nat-adm-site" type="text" required /></label>
               <label><span>Public Base URL</span><input id="nat-adm-url" type="url" required /></label>
@@ -292,11 +278,6 @@
               <label><span>Short Link Length</span><input id="nat-adm-slug-len" type="number" min="4" max="16" required /></label>
               <label><span>Trash Retention (Days)</span><input id="nat-adm-retention" type="number" min="1" max="3650" required /></label>
             </div>
-            <label>
-              <span>Allowed File Extensions (comma-separated)</span>
-              <textarea id="nat-adm-exts" class="small-area"></textarea>
-            </label>
-            <div id="nat-ext-presets" class="preset-row"></div>
             <div class="two-col">
               <label><span>Stalwart JMAP URL</span><input id="nat-adm-st-url" type="url" placeholder="https://mail.example.com/jmap" /></label>
               <label><span>Stalwart API Token</span><input id="nat-adm-st-token" type="password" /></label>
@@ -305,28 +286,64 @@
             </div>
             <div class="settings-footer">
               <button class="btn btn-primary" type="submit">Save Server Settings</button>
-              <button id="btn-nat-adm-check-update" class="btn btn-ghost" type="button">Check Server Updates</button>
             </div>
           </form>
 
-          <div class="panel" style="margin-bottom:12px;">
-            <h2 style="margin:0 0 8px;">Users</h2>
-            <div id="nat-admin-users" class="history-list"></div>
+          <div class="panel form-grid nat-admin-sub hidden" data-sub="extensions">
+            <div class="pane-head" style="margin-bottom:0;">
+              <div>
+                <h2>Allowed File Extensions</h2>
+                <p class="muted">Click any extension pill to toggle it, or use a category toggle.</p>
+              </div>
+              <button id="btn-nat-save-exts" class="btn btn-primary btn-sm" type="button">Save Allowed Types</button>
+            </div>
+            <div id="nat-ext-category-cards" class="ext-cat-grid"></div>
+            <div class="target-row">
+              <label class="inline-field">
+                <span>Add Custom Extension</span>
+                <input id="nat-adm-custom-ext" type="text" placeholder="e.g. woff2, psd" />
+              </label>
+              <button id="btn-nat-add-ext" class="btn btn-ghost" type="button">+ Add</button>
+            </div>
+            <div id="nat-custom-ext-pills" class="ext-chips"></div>
           </div>
 
-          <div id="nat-admin-mail-panel" class="panel hidden" style="margin-bottom:12px;">
+          <div class="panel nat-admin-sub hidden" data-sub="users">
+            <div class="browser-toolbar">
+              <input id="nat-adm-user-search" type="text" placeholder="Search users by email…" />
+              <select id="nat-adm-user-filter">
+                <option value="all">All users</option>
+                <option value="admin">Admins</option>
+                <option value="banned">Banned</option>
+              </select>
+            </div>
+            <div id="nat-admin-users" class="history-list"></div>
+            <div id="nat-admin-users-pager" class="pagination"></div>
+          </div>
+
+          <div id="nat-admin-mail-panel" class="panel nat-admin-sub hidden" data-sub="maildir">
             <h2 style="margin:0 0 8px;">Stalwart Mail Ownership</h2>
             <div id="nat-admin-mail" class="history-list"></div>
           </div>
 
-          <div class="panel">
-            <h2 style="margin:0 0 8px;">Recent Audit Log</h2>
+          <div class="panel nat-admin-sub hidden" data-sub="audit">
+            <div class="browser-toolbar">
+              <input id="nat-adm-audit-search" type="text" placeholder="Filter audit log by actor, action, or detail…" />
+            </div>
             <div id="nat-admin-audit" class="history-list"></div>
           </div>
         </section>
 
         <!-- Settings Pane -->
         <section id="pane-settings" class="pane hidden">
+          <div class="panel form-grid" style="margin-bottom:12px;">
+            <div>
+              <h2 style="margin:0 0 4px;">Appearance &amp; Theme</h2>
+              <p class="muted">Applies immediately to the native client and syncs with your server profile when connected.</p>
+            </div>
+            <div id="nat-theme-grid" class="theme-grid"></div>
+          </div>
+
           <form id="settings-form" class="panel form-grid">
             <div class="two-col">
               <label>
@@ -461,6 +478,61 @@
           </div>
         </div>
         <div id="nat-preview-body" class="modal-body"></div>
+      </div>
+    </div>
+
+    <div id="nat-md-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-head">
+          <div class="row-actions" style="flex:1;min-width:200px;">
+            <strong id="nat-md-heading">New Markdown Document</strong>
+            <input id="nat-md-filename" type="text" placeholder="notes.md" style="max-width:220px;" />
+          </div>
+          <div class="row-actions">
+            <button id="btn-nat-md-save" class="btn btn-primary btn-sm" type="button">Publish</button>
+            <button id="btn-nat-md-close" class="btn btn-ghost btn-sm" type="button">Close</button>
+          </div>
+        </div>
+        <div class="modal-body padded">
+          <textarea id="nat-md-source" class="code-area" style="flex:1;min-height:100%;" placeholder="# Write Markdown here…"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div id="nat-ws-modal" class="modal-backdrop hidden">
+      <div class="modal-card compact">
+        <div class="modal-head">
+          <strong>Publish Static Website (.zip)</strong>
+          <button id="btn-nat-ws-close" class="btn btn-ghost btn-sm" type="button">Close</button>
+        </div>
+        <form id="nat-website-form" class="modal-body padded">
+          <label><span>Site Slug (optional)</span><input id="nat-ws-slug" type="text" placeholder="e.g. my-gallery" /></label>
+          <label><span>Title (optional)</span><input id="nat-ws-title" type="text" placeholder="My Site" /></label>
+          <label><span>ZIP Archive</span><input id="nat-ws-zip" type="file" accept=".zip" required /></label>
+          <div class="row-actions">
+            <button class="btn btn-primary" type="submit">Publish Website</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="nat-mail-modal" class="modal-backdrop hidden">
+      <div class="modal-card compact">
+        <div class="modal-head">
+          <strong>Create Mailbox</strong>
+          <button id="btn-nat-mail-close" class="btn btn-ghost btn-sm" type="button">Close</button>
+        </div>
+        <form id="nat-mail-form" class="modal-body padded">
+          <div class="two-col">
+            <label><span>Local Part (before @)</span><input id="nat-mc-local" type="text" placeholder="alex" required /></label>
+            <label><span>Domain</span><select id="nat-mc-domain" required></select></label>
+            <label><span>Display Name</span><input id="nat-mc-display" type="text" placeholder="Alex" /></label>
+            <label><span>Password (min 8 chars)</span><input id="nat-mc-pass" type="password" minlength="8" required /></label>
+          </div>
+          <div class="row-actions">
+            <button class="btn btn-primary" type="submit">Create Mailbox</button>
+          </div>
+        </form>
       </div>
     </div>
 

@@ -1367,6 +1367,7 @@ pub struct ServeFileQuery {
     pub raw: Option<String>,
     pub download: Option<String>,
     pub manifest: Option<String>,
+    pub embed: Option<String>,
 }
 
 fn parse_byte_range(header_val: &str, total_len: u64) -> Option<(u64, u64)> {
@@ -1420,16 +1421,17 @@ pub async fn serve_public_file(
 
     let disk_path = state.disk_path(&file);
 
-    // ZIP archive manifest JSON (?manifest=1)
+    // Archive manifest JSON (?manifest=1) for .zip and .7z
     if q.manifest.as_deref() == Some("1") {
-        if file.extension != "zip" {
+        if !matches!(file.extension.as_str(), "zip" | "7z") {
             return (
                 StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "ok": false, "error": "Manifest is only supported for .zip files." })),
+                Json(serde_json::json!({ "ok": false, "error": "Manifest is only supported for .zip and .7z archives." })),
             )
                 .into_response();
         }
-        return match tokio::task::spawn_blocking(move || previews::build_zip_manifest(&disk_path)).await {
+        let ext = file.extension.clone();
+        return match tokio::task::spawn_blocking(move || previews::build_archive_manifest(&disk_path, &ext)).await {
             Ok(Ok(manifest)) => Json(manifest).into_response(),
             Ok(Err(err)) => (
                 StatusCode::BAD_REQUEST,
@@ -1451,7 +1453,8 @@ pub async fn serve_public_file(
 
     if browser_html {
         state.db.increment_view_count(file.id);
-        return Html(previews::render_preview_page(&file)).into_response();
+        let embed = q.embed.as_deref() == Some("1");
+        return Html(previews::render_preview_page(&file, embed)).into_response();
     }
 
     let Ok(bytes) = tokio::fs::read(&disk_path).await else {

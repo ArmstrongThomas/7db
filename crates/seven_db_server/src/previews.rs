@@ -24,6 +24,51 @@ pub struct ZipManifest {
     pub entries: Vec<ZipEntryInfo>,
 }
 
+pub fn build_archive_manifest(path: &Path, ext: &str) -> Result<ZipManifest, String> {
+    if ext.eq_ignore_ascii_case("7z") {
+        return build_7z_manifest(path);
+    }
+    build_zip_manifest(path)
+}
+
+pub fn build_7z_manifest(path: &Path) -> Result<ZipManifest, String> {
+    let mut file = File::open(path).map_err(|e| format!("Failed to open .7z archive: {e}"))?;
+    let len = file
+        .metadata()
+        .map_err(|e| format!("Failed to read .7z metadata: {e}"))?
+        .len();
+    let archive = sevenz_rust::Archive::read(&mut file, len, &[])
+        .map_err(|e| format!("Invalid .7z archive: {e}"))?;
+
+    let total_entries = archive.files.len();
+    let max_entries = 2000usize;
+    let truncated = total_entries > max_entries;
+    let limit = total_entries.min(max_entries);
+
+    let mut entries = Vec::with_capacity(limit);
+    let mut total_uncompressed = 0u64;
+
+    for f in archive.files.iter().take(limit) {
+        let size = f.size();
+        total_uncompressed = total_uncompressed.saturating_add(size);
+        entries.push(ZipEntryInfo {
+            path: f.name().to_string(),
+            size,
+            compressed_size: 0,
+            is_dir: f.is_directory(),
+        });
+    }
+
+    Ok(ZipManifest {
+        ok: true,
+        count: total_entries,
+        truncated,
+        total_uncompressed,
+        total_compressed: len,
+        entries,
+    })
+}
+
 pub fn build_zip_manifest(path: &Path) -> Result<ZipManifest, String> {
     let file = File::open(path).map_err(|e| format!("Failed to open archive: {e}"))?;
     let mut archive = ZipArchive::new(file).map_err(|e| format!("Invalid ZIP archive: {e}"))?;
@@ -124,34 +169,42 @@ fn is_code_or_text_ext(ext: &str) -> bool {
     )
 }
 
-pub fn render_preview_page(file: &FileRecord) -> String {
+pub fn render_preview_page(file: &FileRecord, embed: bool) -> String {
     let ext = file.extension.as_str();
     match ext {
-        "swf" => render_swf_page(file),
-        "md" => render_markdown_page(file),
-        "glb" | "gltf" | "obj" | "stl" | "ply" => render_model_page(file),
-        "zip" => render_zip_page(file),
-        "pdf" => render_pdf_page(file),
-        _ if is_code_or_text_ext(ext) => render_code_page(file),
-        _ => render_media_or_fallback_page(file),
+        "swf" => render_swf_page(file, embed),
+        "md" => render_markdown_page(file, embed),
+        "glb" | "gltf" | "obj" | "stl" | "ply" => render_model_page(file, embed),
+        "zip" | "7z" => render_zip_page(file, embed),
+        "pdf" => render_pdf_page(file, embed),
+        _ if is_code_or_text_ext(ext) => render_code_page(file, embed),
+        _ => render_media_or_fallback_page(file, embed),
     }
 }
 
 const SHARED_CSS: &str = r#"
-:root { color-scheme: dark; --bg:#141815; --panel:#1c221e; --panel-alt:#232b26; --border:#313d35; --text:#e8efe9; --muted:#98a89d; --accent:#a6d47d; --accent-ink:#13200d; }
+:root { color-scheme: dark; --bg:#181613; --panel:#23201b; --panel-alt:#312a22; --border:rgba(198,173,136,0.18); --text:#f4ede1; --muted:#c8baa3; --accent:#8fbe73; --accent-ink:#102010; }
 * { box-sizing:border-box; }
-body { margin:0; min-height:100vh; display:flex; flex-direction:column; background:var(--bg); color:var(--text); font:14px/1.5 system-ui,-apple-system,sans-serif; }
-header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 18px; border-bottom:1px solid var(--border); background:var(--panel); flex-wrap:wrap; }
+html, body { height:100%; margin:0; }
+body { display:flex; flex-direction:column; background:var(--bg); color:var(--text); font:14px/1.5 system-ui,-apple-system,sans-serif; }
+header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 18px; border-bottom:1px solid var(--border); background:var(--panel); flex-wrap:wrap; flex-shrink:0; }
+.subbar { display:flex; align-items:center; justify-content:flex-end; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--panel); flex-wrap:wrap; flex-shrink:0; }
 h1 { margin:0; font-size:15px; overflow-wrap:anywhere; }
 .meta { color:var(--muted); font-size:12px; }
 .actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.btn { padding:6px 11px; border-radius:7px; text-decoration:none; font:inherit; font-size:13px; font-weight:600; background:var(--panel-alt); color:var(--text); border:1px solid var(--border); cursor:pointer; }
+.btn { padding:5px 10px; border-radius:7px; text-decoration:none; font:inherit; font-size:12.5px; font-weight:600; background:var(--panel-alt); color:var(--text); border:1px solid var(--border); cursor:pointer; }
 .btn.primary { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
 .btn.active { border-color:var(--accent); color:var(--accent); }
-main { flex:1; display:flex; flex-direction:column; }
+main { flex:1; min-height:0; display:flex; flex-direction:column; }
 "#;
 
-fn header_html(file: &FileRecord, extra_controls: &str) -> String {
+fn header_html(file: &FileRecord, extra_controls: &str, embed: bool) -> String {
+    if embed {
+        if extra_controls.trim().is_empty() {
+            return String::new();
+        }
+        return format!(r#"<div class="subbar">{extra_controls}</div>"#);
+    }
     let title = html_escape(&file.original_name);
     let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
     let dl_url = format!("/{}.{}?download=1", file.slug, file.extension);
@@ -173,14 +226,14 @@ fn header_html(file: &FileRecord, extra_controls: &str) -> String {
     )
 }
 
-fn render_swf_page(file: &FileRecord) -> String {
+fn render_swf_page(file: &FileRecord, embed: bool) -> String {
     let title = html_escape(&file.original_name);
     let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
     let controls = r#"<button class="btn active" id="mode-fit" type="button">Fit</button>
     <button class="btn" id="mode-orig" type="button">Original</button>
     <button class="btn" id="mode-fill" type="button">Fill</button>
     <button class="btn" id="btn-fs" type="button">Fullscreen</button>"#;
-    let hdr = header_html(file, controls);
+    let hdr = header_html(file, controls, embed);
 
     format!(
         r#"<!doctype html>
@@ -188,11 +241,11 @@ fn render_swf_page(file: &FileRecord) -> String {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · Flash Player</title>
 <style>{SHARED_CSS}
-#stage {{ flex:1; display:grid; place-items:center; padding:16px; background:#0d100e; }}
-#player-box {{ width:min(960px, 92vw); height:min(680px, 78vh); display:grid; place-items:center; }}
+#stage {{ flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:12px; background:#0d0c0a; overflow:hidden; }}
+#player-box {{ width:100%; height:100%; max-width:960px; max-height:100%; display:flex; align-items:center; justify-content:center; }}
 #player-box.orig {{ width:auto; height:auto; }}
-#player-box.fill {{ width:96vw; height:84vh; }}
-ruffle-player {{ width:100%; height:100%; border-radius:8px; overflow:hidden; box-shadow:0 12px 36px rgba(0,0,0,.55); }}
+#player-box.fill {{ max-width:none; width:100%; height:100%; }}
+ruffle-player {{ width:100%; height:100%; border-radius:6px; overflow:hidden; }}
 </style>
 <script src="https://unpkg.com/@ruffle-rs/ruffle"></script>
 </head><body>
@@ -220,7 +273,7 @@ window.addEventListener('DOMContentLoaded', () => {{
     )
 }
 
-fn render_markdown_page(file: &FileRecord) -> String {
+fn render_markdown_page(file: &FileRecord, embed: bool) -> String {
     let title = html_escape(&file.original_name);
     let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
     let controls = r#"<button class="btn active" id="btn-formatted" type="button">Formatted</button>
@@ -228,7 +281,7 @@ fn render_markdown_page(file: &FileRecord) -> String {
     <button class="btn" id="btn-font-dec" type="button" title="Smaller text">A-</button>
     <button class="btn" id="btn-font-inc" type="button" title="Larger text">A+</button>
     <button class="btn" id="btn-copy" type="button">Copy</button>"#;
-    let hdr = header_html(file, controls);
+    let hdr = header_html(file, controls, embed);
 
     format!(
         r#"<!doctype html>
@@ -236,11 +289,11 @@ fn render_markdown_page(file: &FileRecord) -> String {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · Markdown</title>
 <style>{SHARED_CSS}
-main {{ align-items:center; padding:24px 16px; }}
-.doc {{ width:min(860px, 100%); background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:28px 32px; font-size:15px; line-height:1.7; }}
+main {{ align-items:center; padding:20px 16px; overflow:auto; }}
+.doc {{ width:min(860px, 100%); background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:24px 28px; font-size:15px; line-height:1.7; }}
 .doc h1,.doc h2,.doc h3 {{ margin-top:1.3em; border-bottom:1px solid var(--border); padding-bottom:.25em; }}
-.doc pre {{ background:#0f1310; padding:14px; border-radius:8px; overflow-x:auto; border:1px solid var(--border); }}
-.doc code {{ background:#0f1310; padding:2px 5px; border-radius:4px; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:.9em; }}
+.doc pre {{ background:#110f0d; padding:14px; border-radius:8px; overflow-x:auto; border:1px solid var(--border); }}
+.doc code {{ background:#110f0d; padding:2px 5px; border-radius:4px; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:.9em; }}
 .doc pre code {{ background:none; padding:0; }}
 .doc blockquote {{ margin:1em 0; padding:4px 14px; border-left:3px solid var(--accent); color:var(--muted); }}
 .doc a {{ color:var(--accent); }}
@@ -295,12 +348,12 @@ document.getElementById('btn-copy').onclick = () => navigator.clipboard.writeTex
     )
 }
 
-fn render_model_page(file: &FileRecord) -> String {
+fn render_model_page(file: &FileRecord, embed: bool) -> String {
     let title = html_escape(&file.original_name);
     let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
     let ext = html_escape(&file.extension);
     let controls = r#"<button class="btn" id="model-reset" type="button">Reset View</button>"#;
-    let hdr = header_html(file, controls);
+    let hdr = header_html(file, controls, embed);
 
     format!(
         r#"<!doctype html>
@@ -308,9 +361,9 @@ fn render_model_page(file: &FileRecord) -> String {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · 3D Viewer</title>
 <style>{SHARED_CSS}
-#model-stage {{ flex:1; position:relative; min-height:70vh; background:#141815; overflow:hidden; }}
+#model-stage {{ flex:1; position:relative; min-height:0; background:#181613; overflow:hidden; }}
 #model-status {{ position:absolute; inset:0; display:grid; place-items:center; color:var(--muted); pointer-events:none; }}
-footer {{ padding:8px 18px; border-top:1px solid var(--border); background:var(--panel); color:var(--muted); font-size:12px; }}
+footer {{ padding:7px 16px; border-top:1px solid var(--border); background:var(--panel); color:var(--muted); font-size:12px; flex-shrink:0; }}
 </style>
 <script type="importmap">{{"imports":{{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}}}</script>
 </head><body>
@@ -328,7 +381,7 @@ import {{ PLYLoader }} from 'three/addons/loaders/PLYLoader.js';
 const stage = document.getElementById('model-stage');
 const status = document.getElementById('model-status');
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x141815);
+scene.background = new THREE.Color(0x181613);
 
 const camera = new THREE.PerspectiveCamera(45, stage.clientWidth / Math.max(1, stage.clientHeight), 0.01, 2000);
 const renderer = new THREE.WebGLRenderer({{ antialias: true }});
@@ -339,11 +392,11 @@ stage.appendChild(renderer.domElement);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+scene.add(new THREE.AmbientLight(0xffffff, 0.85));
 const dir1 = new THREE.DirectionalLight(0xffffff, 1.2);
 dir1.position.set(5, 10, 7);
 scene.add(dir1);
-const dir2 = new THREE.DirectionalLight(0xa6d47d, 0.45);
+const dir2 = new THREE.DirectionalLight(0x8fbe73, 0.45);
 dir2.position.set(-5, -4, -6);
 scene.add(dir2);
 
@@ -415,10 +468,10 @@ window.addEventListener('resize', () => {{
     )
 }
 
-fn render_zip_page(file: &FileRecord) -> String {
+fn render_zip_page(file: &FileRecord, embed: bool) -> String {
     let title = html_escape(&file.original_name);
     let manifest_url = format!("/{}.{}?manifest=1", file.slug, file.extension);
-    let hdr = header_html(file, "");
+    let hdr = header_html(file, "", embed);
 
     format!(
         r#"<!doctype html>
@@ -426,10 +479,10 @@ fn render_zip_page(file: &FileRecord) -> String {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · Archive Browser</title>
 <style>{SHARED_CSS}
-main {{ align-items:center; padding:24px 16px; }}
-.box {{ width:min(920px, 100%); background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:18px; display:flex; flex-direction:column; gap:12px; }}
+main {{ align-items:center; padding:18px 16px; overflow:auto; }}
+.box {{ width:min(920px, 100%); background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:16px; display:flex; flex-direction:column; gap:12px; }}
 .top {{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }}
-input {{ background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:7px; padding:7px 10px; font:inherit; width:260px; }}
+input {{ background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:7px; padding:7px 10px; font:inherit; width:240px; }}
 table {{ width:100%; border-collapse:collapse; font-size:13px; }}
 th, td {{ text-align:left; padding:7px 10px; border-bottom:1px solid var(--border); }}
 th {{ color:var(--muted); }}
@@ -462,7 +515,7 @@ function render() {{
   for (const e of entries) {{
     if (q && !e.path.toLowerCase().includes(q)) continue;
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td class="path">${{e.is_dir ? '📁 ' : '📄 '}}${{e.path.replace(/</g,'&lt;')}}</td><td class="num">${{e.is_dir ? '—' : fmt(e.size)}}</td><td class="num">${{e.is_dir ? '—' : fmt(e.compressed_size)}}</td>`;
+    tr.innerHTML = `<td class="path">${{e.is_dir ? '📁 ' : '📄 '}}${{e.path.replace(/</g,'&lt;')}}</td><td class="num">${{e.is_dir ? '—' : fmt(e.size)}}</td><td class="num">${{e.is_dir || !e.compressed_size ? '—' : fmt(e.compressed_size)}}</td>`;
     tbody.appendChild(tr);
   }}
 }}
@@ -470,7 +523,7 @@ document.getElementById('zip-filter').oninput = render;
 fetch('{manifest_url}').then(r => r.json()).then(data => {{
   if (!data.ok) {{ document.getElementById('zip-summary').textContent = data.error || 'Could not read archive.'; return; }}
   entries = data.entries || [];
-  document.getElementById('zip-summary').textContent = `${{data.count}} entries · ${{fmt(data.total_uncompressed)}} uncompressed (${{fmt(data.total_compressed)}} compressed)${{data.truncated ? ' · showing first 2,000' : ''}}`;
+  document.getElementById('zip-summary').textContent = `${{data.count}} entries · ${{fmt(data.total_uncompressed)}} uncompressed (${{fmt(data.total_compressed)}} archive)${{data.truncated ? ' · showing first 2,000' : ''}}`;
   render();
 }}).catch(err => {{ document.getElementById('zip-summary').textContent = 'Error: ' + err; }});
 </script>
@@ -478,17 +531,17 @@ fetch('{manifest_url}').then(r => r.json()).then(data => {{
     )
 }
 
-fn render_pdf_page(file: &FileRecord) -> String {
+fn render_pdf_page(file: &FileRecord, embed: bool) -> String {
     let title = html_escape(&file.original_name);
     let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
-    let hdr = header_html(file, "");
+    let hdr = header_html(file, "", embed);
     format!(
         r#"<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · PDF</title>
 <style>{SHARED_CSS}
-iframe {{ flex:1; width:100%; border:0; background:#1c221e; }}
+iframe {{ flex:1; width:100%; height:100%; border:0; background:#1c1915; }}
 </style>
 </head><body>
 {hdr}
@@ -497,12 +550,12 @@ iframe {{ flex:1; width:100%; border:0; background:#1c221e; }}
     )
 }
 
-fn render_code_page(file: &FileRecord) -> String {
+fn render_code_page(file: &FileRecord, embed: bool) -> String {
     let title = html_escape(&file.original_name);
     let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
     let controls = r#"<button class="btn" id="btn-wrap" type="button">Wrap</button>
     <button class="btn" id="btn-copy" type="button">Copy</button>"#;
-    let hdr = header_html(file, controls);
+    let hdr = header_html(file, controls, embed);
 
     format!(
         r#"<!doctype html>
@@ -510,7 +563,7 @@ fn render_code_page(file: &FileRecord) -> String {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title}</title>
 <style>{SHARED_CSS}
-main {{ padding:16px; align-items:center; }}
+main {{ padding:14px; align-items:center; overflow:auto; }}
 .code-box {{ width:min(1040px, 100%); background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:auto; }}
 pre {{ margin:0; padding:16px 20px; font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace; white-space:pre; }}
 pre.wrap {{ white-space:pre-wrap; word-break:break-word; }}
@@ -532,11 +585,11 @@ document.getElementById('btn-copy').onclick = () => navigator.clipboard.writeTex
     )
 }
 
-fn render_media_or_fallback_page(file: &FileRecord) -> String {
+fn render_media_or_fallback_page(file: &FileRecord, embed: bool) -> String {
     let title = html_escape(&file.original_name);
     let raw_url = format!("/{}.{}?raw=1", file.slug, file.extension);
     let dl_url = format!("/{}.{}?download=1", file.slug, file.extension);
-    let hdr = header_html(file, "");
+    let hdr = header_html(file, "", embed);
 
     let media = if file.mime_type.starts_with("image/") && file.extension != "svg" {
         format!(
@@ -559,8 +612,8 @@ fn render_media_or_fallback_page(file: &FileRecord) -> String {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title}</title>
 <style>{SHARED_CSS}
-main {{ align-items:center; justify-content:center; padding:24px; }}
-img, video {{ max-width:94vw; max-height:82vh; border-radius:8px; box-shadow:0 12px 36px rgba(0,0,0,.45); }}
+main {{ align-items:center; justify-content:center; padding:18px; overflow:hidden; }}
+img, video {{ max-width:100%; max-height:100%; object-fit:contain; border-radius:6px; }}
 img {{ cursor:zoom-in; }}
 img.zoomed {{ max-width:none; max-height:none; cursor:zoom-out; }}
 .doc-card {{ padding:28px; border-radius:10px; border:1px solid var(--border); background:var(--panel); text-align:center; }}
@@ -570,7 +623,10 @@ img.zoomed {{ max-width:none; max-height:none; cursor:zoom-out; }}
 <main>{media}</main>
 <script>
 const img = document.getElementById('img-preview');
-if (img) img.onclick = () => img.classList.toggle('zoomed');
+if (img) img.onclick = () => {{
+  const z = img.classList.toggle('zoomed');
+  document.querySelector('main').style.overflow = z ? 'auto' : 'hidden';
+}};
 </script>
 </body></html>"#
     )

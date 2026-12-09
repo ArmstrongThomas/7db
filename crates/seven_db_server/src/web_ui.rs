@@ -15,76 +15,129 @@ const APP_HTML: &str = r##"<!doctype html>
 <style>
 :root {
   color-scheme: dark;
-  --bg: #141815;
-  --panel: #1c221e;
-  --panel-alt: #232b26;
-  --border: #313d35;
-  --text: #e8efe9;
-  --muted: #98a89d;
-  --accent: #a6d47d;
-  --accent-ink: #13200d;
-  --danger: #e06c75;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --bg: #181613;
+  --bg-alt: #23201b;
+  --panel: #25201a;
+  --panel-alt: #312a22;
+  --border: rgba(198, 173, 136, 0.18);
+  --text: #f4ede1;
+  --muted: #c8baa3;
+  --accent: #8fbe73;
+  --accent-ink: #102010;
+  --danger: #d76452;
+  --grad-1: rgba(92, 112, 70, 0.22);
+  --grad-2: rgba(88, 63, 39, 0.26);
   --radius: 10px;
   --pad: 16px;
   --gap: 14px;
 }
 html[data-theme="earth-light"] {
   color-scheme: light;
-  --bg: #f3f5f1; --panel: #ffffff; --panel-alt: #e9eee6; --border: #cfd9ca;
-  --text: #1c241e; --muted: #5a6b5f; --accent: #3d7a2d; --accent-ink: #ffffff; --danger: #c43e49;
+  --bg: #f4efe6; --bg-alt: #ebe4d7; --panel: #fffcf7; --panel-alt: #f0e9dc;
+  --border: rgba(84, 68, 47, 0.16); --text: #2d261f; --muted: #706150;
+  --accent: #567f43; --accent-ink: #ffffff; --danger: #b44f41;
+  --grad-1: rgba(139, 169, 103, 0.18); --grad-2: rgba(181, 133, 71, 0.14);
+}
+html[data-theme="violet-dark"] {
+  color-scheme: dark;
+  --bg: #17111f; --bg-alt: #22192d; --panel: #251c30; --panel-alt: #2d213a;
+  --border: rgba(207, 180, 255, 0.18); --text: #fbf7ff; --muted: #d1c3e6;
+  --accent: #f1d94f; --accent-ink: #24180a; --danger: #ff7272;
+  --grad-1: rgba(130, 88, 184, 0.24); --grad-2: rgba(255, 214, 74, 0.10);
+}
+html[data-theme="violet-light"] {
+  color-scheme: light;
+  --bg: #faf6ff; --bg-alt: #f1e8ff; --panel: #ffffff; --panel-alt: #f2ebfc;
+  --border: rgba(92, 62, 135, 0.16); --text: #2d1f3d; --muted: #6d5b84;
+  --accent: #7f49c9; --accent-ink: #fffef5; --danger: #ca5169;
+  --grad-1: rgba(167, 121, 225, 0.17); --grad-2: rgba(255, 225, 98, 0.12);
+}
+html[data-theme="contrast-dark"] {
+  color-scheme: dark;
+  --bg: #050505; --bg-alt: #121212; --panel: #121212; --panel-alt: #1a1a1a;
+  --border: rgba(255, 255, 255, 0.25); --text: #ffffff; --muted: #d9d9d9;
+  --accent: #00e886; --accent-ink: #000000; --danger: #ff6b6b;
+  --grad-1: rgba(255, 255, 255, 0.04); --grad-2: rgba(0, 232, 134, 0.08);
+}
+html[data-theme="contrast-light"] {
+  color-scheme: light;
+  --bg: #ffffff; --bg-alt: #f2f2f2; --panel: #ffffff; --panel-alt: #f0f0f0;
+  --border: rgba(0, 0, 0, 0.25); --text: #090909; --muted: #383838;
+  --accent: #005fcc; --accent-ink: #ffffff; --danger: #a40000;
+  --grad-1: rgba(0, 0, 0, 0.02); --grad-2: rgba(0, 95, 204, 0.06);
 }
 html[data-theme="midnight-violet"] {
-  --bg: #12101a; --panel: #1a1726; --panel-alt: #241f35; --border: #383052;
-  --text: #eeeaff; --muted: #a399c2; --accent: #b392f0; --accent-ink: #160e26;
+  color-scheme: dark;
+  --bg: #090b16; --bg-alt: #11152a; --panel: #12162b; --panel-alt: #181e3b;
+  --border: rgba(167, 171, 255, 0.18); --text: #f5f5ff; --muted: #aeb4d4;
+  --accent: #8b86ff; --accent-ink: #090b16; --danger: #ff6f91;
+  --grad-1: rgba(103, 92, 255, 0.18); --grad-2: rgba(99, 230, 210, 0.10);
 }
 html[data-theme="warm-paper"] {
   color-scheme: light;
-  --bg: #f7f2e8; --panel: #fffdf8; --panel-alt: #efe7d8; --border: #d9ccb6;
-  --text: #2a241c; --muted: #6e6252; --accent: #9a5b25; --accent-ink: #ffffff; --danger: #b53a3a;
+  --bg: #f3ede1; --bg-alt: #e9dfcf; --panel: #fffbf3; --panel-alt: #f1e9da;
+  --border: rgba(91, 73, 52, 0.17); --text: #342d27; --muted: #73675b;
+  --accent: #3f7655; --accent-ink: #ffffff; --danger: #b84f4e;
+  --grad-1: rgba(87, 132, 95, 0.12); --grad-2: rgba(214, 155, 69, 0.10);
 }
 html[data-theme="terminal"] {
-  --bg: #080c08; --panel: #0e140e; --panel-alt: #131c13; --border: #1e381e;
-  --text: #c7f9cc; --muted: #6ca872; --accent: #52f268; --accent-ink: #061408;
+  color-scheme: dark;
+  --font-sans: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  --bg: #020705; --bg-alt: #06100b; --panel: #05100b; --panel-alt: #091a11;
+  --border: rgba(73, 239, 137, 0.22); --text: #dfffea; --muted: #8fb89d;
+  --accent: #34f27d; --accent-ink: #001407; --danger: #ff6678;
+  --grad-1: rgba(52, 242, 125, 0.08); --grad-2: rgba(199, 255, 88, 0.06);
 }
 html[data-density="minimal"] { --pad: 10px; --gap: 8px; }
 html[data-density="compact"] { --pad: 12px; --gap: 10px; }
 html[data-density="spacious"] { --pad: 22px; --gap: 18px; }
 
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, sans-serif; }
+body {
+  margin: 0; min-height: 100vh; color: var(--text); font: 14px/1.5 var(--font-sans);
+  background:
+    radial-gradient(circle at top left, var(--grad-1), transparent 36%),
+    radial-gradient(circle at bottom right, var(--grad-2), transparent 34%),
+    linear-gradient(180deg, var(--bg), var(--bg-alt));
+}
 .hidden { display: none !important; }
-.wrap { max-width: 1120px; margin: 0 auto; padding: 20px; display: flex; flex-direction: column; gap: var(--gap); }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 18px 20px; display: flex; flex-direction: column; gap: var(--gap); }
 header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .badge { width: 36px; height: 36px; border-radius: 8px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font-weight: 800; }
 h1 { margin: 0; font-size: 18px; }
-h2 { margin: 0 0 10px; font-size: 16px; }
+h2 { margin: 0; font-size: 16px; }
+h3 { margin: 0; font-size: 14px; }
 .muted { color: var(--muted); font-size: 12.5px; margin: 0; }
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--pad); }
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-.tab { background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: 8px; padding: 7px 14px; font-weight: 600; cursor: pointer; }
+.tab { background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: 8px; padding: 7px 14px; font: inherit; font-weight: 600; cursor: pointer; }
 .tab.active { background: var(--panel-alt); color: var(--text); border-color: var(--border); }
-.btn { border-radius: 8px; padding: 7px 13px; font: inherit; font-weight: 600; cursor: pointer; border: 1px solid var(--border); background: var(--panel-alt); color: var(--text); text-decoration: none; display: inline-flex; align-items: center; }
+.btn { border-radius: 8px; padding: 7px 13px; font: inherit; font-weight: 600; cursor: pointer; border: 1px solid var(--border); background: var(--panel-alt); color: var(--text); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.btn.danger { background: transparent; color: var(--danger); border-color: rgba(224,108,117,.45); }
+.btn.danger { background: transparent; color: var(--danger); border-color: rgba(215,100,82,.5); }
 .btn.sm { padding: 4px 9px; font-size: 12px; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
 .pill { padding: 3px 9px; border-radius: 999px; font-size: 12px; background: var(--panel-alt); border: 1px solid var(--border); color: var(--accent); }
 .toast { padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--panel-alt); }
-.toast.error { border-color: rgba(224,108,117,.6); color: #f4b4b9; }
-.toast.ok { border-color: rgba(166,212,125,.6); color: var(--accent); }
-.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.toast.error { border-color: var(--danger); color: var(--danger); }
+.toast.ok { border-color: var(--accent); color: var(--accent); }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; }
 .stat { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
 .stat strong { display: block; font-size: 20px; color: var(--accent); }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
 input, select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; font: inherit; }
 textarea { min-height: 76px; resize: vertical; }
-.dropzone { border: 1.5px dashed var(--border); border-radius: var(--radius); padding: 14px 18px; text-align: center; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
-.dropzone.drag { border-color: var(--accent); background: rgba(166,212,125,.08); }
-.list { display: flex; flex-direction: column; gap: 8px; }
-.item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: var(--panel-alt); border: 1px solid var(--border); border-radius: 8px; flex-wrap: wrap; }
-.item a { color: var(--accent); text-decoration: none; font-weight: 600; word-break: break-all; }
+code { background: var(--bg); padding: 2px 6px; border-radius: 5px; font-size: 12px; }
+
+/* File Browser */
+.dropzone { border: 1.5px dashed var(--border); border-radius: var(--radius); padding: 13px 16px; text-align: center; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.dropzone.drag { border-color: var(--accent); }
 .browser-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .browser-toolbar input[type="text"] { flex: 1 1 180px; min-width: 140px; }
 .browser-toolbar select { min-width: 110px; }
@@ -95,10 +148,10 @@ textarea { min-height: 76px; resize: vertical; }
 .file-grid.size-sm { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); }
 .file-grid.size-lg { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
 .file-grid.view-list { grid-template-columns: 1fr; gap: 8px; }
-.file-card { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; transition: border-color .15s ease, transform .15s ease; }
+.file-card { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; transition: border-color .15s ease; }
 .file-card:hover { border-color: var(--accent); }
 .file-grid.view-list .file-card { flex-direction: row; align-items: center; padding: 8px 10px; gap: 12px; }
-.thumb-box { position: relative; aspect-ratio: 16 / 10; background: #0e120f; display: grid; place-items: center; overflow: hidden; cursor: pointer; border-bottom: 1px solid var(--border); }
+.thumb-box { position: relative; aspect-ratio: 16 / 10; background: rgba(0,0,0,.35); display: grid; place-items: center; overflow: hidden; cursor: pointer; border-bottom: 1px solid var(--border); }
 .file-grid.view-list .thumb-box { width: 72px; height: 48px; aspect-ratio: auto; flex-shrink: 0; border-bottom: 0; border-radius: 6px; border: 1px solid var(--border); }
 .thumb-box img, .thumb-box video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .thumb-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 100%; font-weight: 800; letter-spacing: .04em; font-size: 15px; }
@@ -109,7 +162,7 @@ textarea { min-height: 76px; resize: vertical; }
 .tile-model { background: linear-gradient(135deg, #2a213b, #161121); color: #c7a6ff; }
 .tile-zip { background: linear-gradient(135deg, #332919, #1d170d); color: #f2c97d; }
 .tile-doc { background: linear-gradient(135deg, #232a2d, #15191b); color: #b8c9d1; }
-.ext-pill { position: absolute; top: 7px; right: 7px; padding: 2px 6px; border-radius: 5px; background: rgba(12,16,13,.82); border: 1px solid rgba(255,255,255,.14); color: #e8efe9; font-size: 10px; font-weight: 700; letter-spacing: .04em; }
+.ext-pill { position: absolute; top: 7px; right: 7px; padding: 2px 6px; border-radius: 5px; background: rgba(12,16,13,.82); border: 1px solid rgba(255,255,255,.14); color: #f4ede1; font-size: 10px; font-weight: 700; }
 .file-grid.view-list .ext-pill { display: none; }
 .card-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
 .file-grid.view-list .card-body { padding: 0; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
@@ -119,21 +172,43 @@ textarea { min-height: 76px; resize: vertical; }
 .card-actions { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 2px; }
 .pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 4px; }
 .page-btns { display: flex; gap: 4px; flex-wrap: wrap; }
-.modal-body { flex: 1; display: grid; place-items: center; overflow: auto; background: #0e120f; position: relative; }
-.modal-body img, .modal-body video { max-width: 100%; max-height: 100%; object-fit: contain; }
-.modal-body audio { width: min(520px, 90%); }
-.preset-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+
+/* Theme Swatch Cards */
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; }
+.theme-card { padding: 10px 12px; border-radius: 9px; border: 1.5px solid var(--border); background: var(--panel-alt); cursor: pointer; text-align: left; color: var(--text); font: inherit; display: flex; flex-direction: column; gap: 8px; }
+.theme-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.swatches { display: flex; gap: 6px; }
+.swatch-dot { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(128,128,128,.35); }
+
+/* Entity Cards (Markdown / Websites / Mail) */
+.entity-card { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.entity-card a { color: var(--accent); text-decoration: none; font-weight: 700; word-break: break-all; }
+
+/* Admin Extension Category Cards */
+.ext-cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.ext-cat-card { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 9px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.ext-chip-wrap { display: flex; flex-wrap: wrap; gap: 5px; }
+.ext-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; border: 1px solid var(--border); background: var(--bg); color: var(--muted); cursor: pointer; }
+.ext-chip.on { border-color: var(--accent); color: var(--accent); background: rgba(143,190,115,.12); }
+
+/* Tables */
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
 th { color: var(--muted); font-weight: 600; }
-code { background: var(--bg); padding: 2px 6px; border-radius: 5px; font-size: 12px; }
-.modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.78); display: grid; place-items: center; z-index: 100; padding: 16px; }
-.modal-card { width: min(1080px, 96vw); height: min(760px, 90vh); background: var(--panel); border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
-.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
-.modal-frame { flex: 1; width: 100%; border: 0; background: var(--bg); }
-.md-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+/* Modals (Fixed flex-fit viewport!) */
+.modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.78); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 16px; }
+.modal-card { width: min(1120px, 96vw); height: min(800px, 92vh); background: var(--panel); border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
+.modal-card.compact { width: min(520px, 95vw); height: auto; max-height: 90vh; }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); flex-shrink: 0; flex-wrap: wrap; }
+.modal-body { flex: 1; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #0e0d0b; position: relative; }
+.modal-body.padded { padding: 16px; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; overflow: auto; background: var(--panel); gap: 12px; }
+.modal-body img, .modal-body video { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; }
+.modal-body audio { width: min(520px, 90%); }
+.modal-frame { width: 100%; height: 100%; flex: 1; border: 0; display: block; background: var(--bg); }
+.md-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; flex: 1; min-height: 0; }
 @media (max-width: 760px) { .md-split { grid-template-columns: 1fr; } }
-.md-preview { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 12px 16px; min-height: 280px; overflow: auto; }
+.md-preview { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 14px 18px; overflow: auto; }
 .md-preview a { color: var(--accent); }
 </style>
 </head>
@@ -234,109 +309,95 @@ code { background: var(--bg); padding: 2px 6px; border-radius: 5px; font-size: 1
       <div id="file-pagination" class="pagination"></div>
     </section>
 
-    <!-- Markdown Library & Editor Pane -->
-    <section id="pane-markdown" class="hidden" style="display:flex;flex-direction:column;gap:var(--gap);">
-      <div class="panel" style="display:flex;flex-direction:column;gap:12px;">
-        <div class="row" style="justify-content:space-between;">
-          <h2 id="md-editor-heading" style="margin:0;">Create Markdown Document</h2>
-          <button id="btn-md-new" class="btn sm" type="button">New Draft</button>
+    <!-- Markdown Library Pane (Clean Library First + Modal Editor) -->
+    <section id="pane-markdown" class="panel hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="between">
+        <div>
+          <h2>Markdown Library</h2>
+          <p class="muted">Create, preview, and edit Markdown documents with automatic revision backups.</p>
         </div>
         <div class="row">
-          <input id="md-filename" type="text" placeholder="notes.md" style="flex:1;min-width:200px;" />
-          <button id="btn-md-save" class="btn primary" type="button">Publish Markdown</button>
-        </div>
-        <div class="md-split">
-          <textarea id="md-source" style="min-height:280px;font-family:ui-monospace,Consolas,monospace;" placeholder="# Write Markdown here…"></textarea>
-          <div id="md-live-preview" class="md-preview"></div>
+          <input id="md-search" type="text" placeholder="Filter Markdown…" style="width:200px;" />
+          <button id="btn-open-md-create" class="btn primary" type="button">+ New Markdown</button>
         </div>
       </div>
-      <div class="panel">
-        <h2>Your Markdown Library</h2>
-        <div id="md-list" class="list"></div>
-      </div>
+      <div id="md-list" class="card-grid"></div>
     </section>
 
-    <!-- Hosted Websites Pane -->
-    <section id="pane-websites" class="hidden" style="display:flex;flex-direction:column;gap:var(--gap);">
-      <form id="website-form" class="panel" style="display:flex;flex-direction:column;gap:12px;">
-        <h2>Publish or Update Static Website (.zip)</h2>
-        <p class="muted">Upload a ZIP archive (up to 2,000 files / 100 MiB extracted). Served at <code>/&lt;site-name&gt;/</code> with <code>index.html</code> and companion assets (CSS, JS, images, 3D models).</p>
-        <div class="grid2">
-          <label><span>Site Slug (optional, e.g. my-gallery)</span><input id="ws-slug" type="text" placeholder="auto-generated if blank" /></label>
-          <label><span>Title (optional)</span><input id="ws-title" type="text" placeholder="My Site" /></label>
-          <label><span>ZIP Package</span><input id="ws-zip" type="file" accept=".zip" required /></label>
+    <!-- Hosted Websites Pane (Cards First + Modal Publisher) -->
+    <section id="pane-websites" class="panel hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="between">
+        <div>
+          <h2>Hosted Websites</h2>
+          <p class="muted">Publish static websites from ZIP packages, served at <code>/&lt;slug&gt;/</code>.</p>
         </div>
-        <div><button class="btn primary" type="submit">Publish Website</button></div>
-      </form>
-      <div class="panel">
-        <h2>Your Hosted Websites</h2>
-        <div id="website-list" class="list"></div>
+        <button id="btn-open-ws-modal" class="btn primary" type="button">+ Publish Website</button>
       </div>
+      <div id="website-list" class="card-grid"></div>
     </section>
 
-    <!-- Stalwart Mail Pane -->
-    <section id="pane-mail" class="hidden" style="display:flex;flex-direction:column;gap:var(--gap);">
-      <div class="panel">
-        <div class="row" style="justify-content:space-between;margin-bottom:10px;">
-          <h2 style="margin:0;">Your Mailboxes</h2>
-          <a id="btn-open-webmail" class="btn primary sm hidden" href="#" target="_blank" rel="noopener">Open Webmail</a>
+    <!-- Stalwart Mail Pane (Cards First + Modal Creator) -->
+    <section id="pane-mail" class="panel hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="between">
+        <div>
+          <h2>Your Mailboxes</h2>
+          <p class="muted">Manage your Stalwart email accounts and open Webmail.</p>
         </div>
-        <div id="mail-list" class="list"></div>
+        <div class="row">
+          <a id="btn-open-webmail" class="btn hidden" href="#" target="_blank" rel="noopener">Open Webmail</a>
+          <button id="btn-open-mail-modal" class="btn primary" type="button">+ Create Mailbox</button>
+        </div>
       </div>
-      <form id="mail-create-form" class="panel" style="display:flex;flex-direction:column;gap:12px;">
-        <h2>Create Mailbox</h2>
-        <div class="grid2">
-          <label><span>Local Part (before @)</span><input id="mc-local" type="text" placeholder="alex" required /></label>
-          <label><span>Domain</span><select id="mc-domain" required></select></label>
-          <label><span>Display Name</span><input id="mc-display" type="text" placeholder="Alex" /></label>
-          <label><span>Password (min 8 chars)</span><input id="mc-pass" type="password" minlength="8" required /></label>
-        </div>
-        <div><button class="btn primary" type="submit">Create Mailbox</button></div>
-      </form>
+      <div id="mail-list" class="card-grid"></div>
     </section>
 
     <!-- Account & Theme Pane -->
-    <section id="pane-account" class="panel hidden" style="display:flex;flex-direction:column;gap:14px;">
-      <h2>Desktop / Mobile Client Connection</h2>
-      <p class="muted">Point your 7DataBin desktop or Android client at this server URL and sign in with your email and password.</p>
-      <div class="row"><span>Server URL:</span><code id="acct-server-url"></code></div>
-      <div class="row">
-        <span>API Key:</span>
-        <code id="acct-api-key"></code>
-        <button id="btn-copy-key" class="btn sm" type="button">Copy</button>
-        <button id="btn-reroll-key" class="btn danger sm" type="button">Reroll Key</button>
+    <section id="pane-account" class="hidden" style="display:flex;flex-direction:column;gap:var(--gap);">
+      <div class="panel" style="display:flex;flex-direction:column;gap:12px;">
+        <h2>Theme &amp; Density</h2>
+        <div id="theme-cards" class="theme-grid"></div>
+        <div class="row" style="margin-top:4px;">
+          <span class="muted">Layout Density:</span>
+          <div id="density-group" class="seg-group">
+            <button class="seg-btn" data-density="minimal" type="button">Minimal</button>
+            <button class="seg-btn" data-density="compact" type="button">Compact</button>
+            <button class="seg-btn active" data-density="comfortable" type="button">Comfortable</button>
+            <button class="seg-btn" data-density="spacious" type="button">Spacious</button>
+          </div>
+        </div>
       </div>
-      <hr style="border:0;border-top:1px solid var(--border);width:100%;" />
-      <h2>Appearance</h2>
-      <div class="grid2">
-        <label>
-          <span>Theme</span>
-          <select id="pref-theme">
-            <option value="earth-dark">Earth Dark</option>
-            <option value="earth-light">Earth Light</option>
-            <option value="midnight-violet">Midnight Violet</option>
-            <option value="warm-paper">Warm Paper</option>
-            <option value="terminal">Terminal</option>
-          </select>
-        </label>
-        <label>
-          <span>Density</span>
-          <select id="pref-density">
-            <option value="minimal">Minimal</option>
-            <option value="compact">Compact</option>
-            <option value="comfortable">Comfortable</option>
-            <option value="spacious">Spacious</option>
-          </select>
-        </label>
+
+      <div class="panel" style="display:flex;flex-direction:column;gap:10px;">
+        <h2>Desktop &amp; Mobile Client Connection</h2>
+        <p class="muted">Sign into the 7DataBin desktop or Android client with this Server URL and your account credentials.</p>
+        <div class="row"><span class="muted">Server URL:</span><code id="acct-server-url"></code></div>
+        <div class="row">
+          <span class="muted">API Key:</span>
+          <code id="acct-api-key"></code>
+          <button id="btn-copy-key" class="btn sm" type="button">Copy</button>
+          <button id="btn-reroll-key" class="btn danger sm" type="button">Reroll Key</button>
+        </div>
       </div>
     </section>
 
-    <!-- Admin Panel Pane -->
+    <!-- Admin Panel Pane (Sub-Tabbed, Clean & Scalable) -->
     <section id="pane-admin" class="hidden" style="display:flex;flex-direction:column;gap:var(--gap);">
       <div id="admin-stats" class="stats"></div>
 
-      <form id="admin-settings-form" class="panel" style="display:flex;flex-direction:column;gap:14px;">
-        <h2>Server, Upload Policy &amp; Optional Stalwart Mail</h2>
+      <nav class="tabs" id="admin-subtabs">
+        <button class="tab active" data-apane="general" type="button">General &amp; Mail</button>
+        <button class="tab" data-apane="extensions" type="button">Allowed File Types</button>
+        <button class="tab" data-apane="users" type="button">Users</button>
+        <button id="atab-maildir" class="tab hidden" data-apane="maildir" type="button">Mail Directory</button>
+        <button class="tab" data-apane="audit" type="button">Audit Log</button>
+      </nav>
+
+      <!-- Admin: General & Stalwart -->
+      <form id="apane-general" class="panel" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="between">
+          <h2>Server Settings</h2>
+          <button id="btn-adm-check-update" class="btn sm" type="button">Check Server Updates</button>
+        </div>
         <div class="grid2">
           <label><span>Site Name</span><input id="adm-site-name" type="text" required /></label>
           <label><span>Public Base URL</span><input id="adm-public-url" type="url" required /></label>
@@ -353,38 +414,58 @@ code { background: var(--bg); padding: 2px 6px; border-radius: 5px; font-size: 1
           <label><span>Short Link Length (4–16)</span><input id="adm-slug-len" type="number" min="4" max="16" required /></label>
           <label><span>Trash Retention (Days)</span><input id="adm-retention" type="number" min="1" max="3650" required /></label>
         </div>
-
-        <div>
-          <p class="muted" style="margin-bottom:6px;">Allowed File Extensions (toggle presets or edit comma-separated list):</p>
-          <div id="ext-presets" class="preset-row"></div>
-          <textarea id="adm-extensions" placeholder="png, jpg, webp, mp4, pdf, zip, glb, swf"></textarea>
-        </div>
-
-        <h2 style="margin-top:6px;">Stalwart Mail Integration (Optional)</h2>
+        <hr style="border:0;border-top:1px solid var(--border);width:100%;" />
+        <h3>Stalwart Mail Integration (Optional)</h3>
         <div class="grid2">
           <label><span>Stalwart JMAP URL</span><input id="adm-st-url" type="url" placeholder="https://mail.example.com/jmap" /></label>
           <label><span>Stalwart API Token</span><input id="adm-st-token" type="password" placeholder="Bearer token" /></label>
           <label><span>Webmail URL</span><input id="adm-st-webmail" type="url" placeholder="https://webmail.example.com" /></label>
           <label><span>Excluded Domains (comma-separated)</span><input id="adm-st-excl" type="text" placeholder="mail.example.com" /></label>
         </div>
-
-        <div class="row">
-          <button class="btn primary" type="submit">Save Server Settings</button>
-          <button id="btn-adm-check-update" class="btn" type="button">Check Server Updates</button>
-        </div>
+        <div><button class="btn primary" type="submit">Save General Settings</button></div>
       </form>
 
-      <div class="panel">
-        <h2>Users</h2>
+      <!-- Admin: Allowed File Types (Interactive Category Cards + Pills) -->
+      <div id="apane-extensions" class="panel hidden" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="between">
+          <div>
+            <h2>Allowed File Types</h2>
+            <p class="muted">Click any extension pill to toggle it on/off, or toggle an entire category.</p>
+          </div>
+          <div class="row">
+            <input id="adm-custom-ext" type="text" placeholder="Add custom ext (e.g. psd)" style="width:185px;" />
+            <button id="btn-add-ext" class="btn sm" type="button">+ Add</button>
+            <button id="btn-save-exts" class="btn primary" type="button">Save File Policy</button>
+          </div>
+        </div>
+        <div id="ext-category-cards" class="ext-cat-grid"></div>
+      </div>
+
+      <!-- Admin: Users (Searchable & Paginated) -->
+      <div id="apane-users" class="panel hidden" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="between">
+          <h2>Users</h2>
+          <div class="row">
+            <input id="adm-user-search" type="text" placeholder="Search email…" style="width:200px;" />
+            <select id="adm-user-role-filter">
+              <option value="all">All roles</option>
+              <option value="admin">Admins</option>
+              <option value="user">Users</option>
+              <option value="banned">Banned</option>
+            </select>
+          </div>
+        </div>
         <div style="overflow-x:auto;">
           <table>
             <thead><tr><th>Email</th><th>Role</th><th>Files</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody id="admin-users-body"></tbody>
           </table>
         </div>
+        <div id="adm-users-pagination" class="pagination"></div>
       </div>
 
-      <div id="admin-mail-panel" class="panel hidden">
+      <!-- Admin: Mail Ownership -->
+      <div id="apane-maildir" class="panel hidden" style="display:flex;flex-direction:column;gap:12px;">
         <h2>Stalwart Mail Ownership Directory</h2>
         <div style="overflow-x:auto;">
           <table>
@@ -394,8 +475,12 @@ code { background: var(--bg); padding: 2px 6px; border-radius: 5px; font-size: 1
         </div>
       </div>
 
-      <div class="panel">
-        <h2>Recent Audit Log</h2>
+      <!-- Admin: Audit Log (Searchable & Paginated) -->
+      <div id="apane-audit" class="panel hidden" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="between">
+          <h2>Audit Log</h2>
+          <input id="adm-audit-search" type="text" placeholder="Filter action or actor…" style="width:220px;" />
+        </div>
         <div style="overflow-x:auto;">
           <table>
             <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Detail</th></tr></thead>
@@ -407,6 +492,7 @@ code { background: var(--bg); padding: 2px 6px; border-radius: 5px; font-size: 1
   </main>
 </div>
 
+<!-- Lightbox File Preview Modal -->
 <div id="preview-modal" class="modal-backdrop hidden">
   <div class="modal-card">
     <div class="modal-head">
@@ -427,28 +513,109 @@ code { background: var(--bg); padding: 2px 6px; border-radius: 5px; font-size: 1
   </div>
 </div>
 
+<!-- Markdown Editor Modal -->
+<div id="md-modal" class="modal-backdrop hidden">
+  <div class="modal-card">
+    <div class="modal-head">
+      <strong id="md-modal-title">New Markdown Document</strong>
+      <div class="row">
+        <input id="md-filename" type="text" placeholder="notes.md" style="width:220px;" />
+        <button id="btn-md-save" class="btn primary sm" type="button">Publish</button>
+        <button id="btn-md-close" class="btn sm" type="button">Close</button>
+      </div>
+    </div>
+    <div class="modal-body padded">
+      <div class="md-split">
+        <textarea id="md-source" style="height:100%;min-height:360px;font-family:ui-monospace,Consolas,monospace;" placeholder="# Write Markdown here…"></textarea>
+        <div id="md-live-preview" class="md-preview"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Publish Website Modal -->
+<div id="ws-modal" class="modal-backdrop hidden">
+  <form id="website-form" class="modal-card compact">
+    <div class="modal-head">
+      <strong>Publish Static Website (.zip)</strong>
+      <button id="btn-ws-close" class="btn sm" type="button">Close</button>
+    </div>
+    <div class="modal-body padded">
+      <p class="muted">ZIP archive up to 2,000 files / 100 MiB extracted. Served at <code>/&lt;slug&gt;/</code>.</p>
+      <label><span>Site Slug (optional, e.g. my-gallery)</span><input id="ws-slug" type="text" placeholder="auto-generated if blank" /></label>
+      <label><span>Title (optional)</span><input id="ws-title" type="text" placeholder="My Site" /></label>
+      <label><span>ZIP Package</span><input id="ws-zip" type="file" accept=".zip" required /></label>
+      <div class="row" style="justify-content:flex-end;">
+        <button class="btn primary" type="submit">Publish Website</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<!-- Create Mailbox Modal -->
+<div id="mail-modal" class="modal-backdrop hidden">
+  <form id="mail-create-form" class="modal-card compact">
+    <div class="modal-head">
+      <strong>Create Stalwart Mailbox</strong>
+      <button id="btn-mail-close" class="btn sm" type="button">Close</button>
+    </div>
+    <div class="modal-body padded">
+      <label><span>Local Part (before @)</span><input id="mc-local" type="text" placeholder="alex" required /></label>
+      <label><span>Domain</span><select id="mc-domain" required></select></label>
+      <label><span>Display Name</span><input id="mc-display" type="text" placeholder="Alex" /></label>
+      <label><span>Password (min 8 chars)</span><input id="mc-pass" type="password" minlength="8" required /></label>
+      <div class="row" style="justify-content:flex-end;">
+        <button class="btn primary" type="submit">Create Mailbox</button>
+      </div>
+    </div>
+  </form>
+</div>
+
 <script>
 const $ = (id) => document.getElementById(id);
-const PRESETS = {
+
+const THEMES = [
+  { id: 'earth-dark', name: 'Earth Dark', colors: ['#181613', '#312a22', '#8fbe73'] },
+  { id: 'earth-light', name: 'Earth Light', colors: ['#f4efe6', '#fffcf7', '#567f43'] },
+  { id: 'violet-dark', name: 'Violet Dark', colors: ['#17111f', '#2d213a', '#f1d94f'] },
+  { id: 'violet-light', name: 'Violet Light', colors: ['#faf6ff', '#f2ebfc', '#7f49c9'] },
+  { id: 'midnight-violet', name: 'Midnight Violet', colors: ['#090b16', '#181e3b', '#8b86ff'] },
+  { id: 'warm-paper', name: 'Warm Paper', colors: ['#f3ede1', '#fffbf3', '#3f7655'] },
+  { id: 'terminal', name: 'Terminal', colors: ['#020705', '#091a11', '#34f27d'] },
+  { id: 'contrast-dark', name: 'Contrast Dark', colors: ['#050505', '#1a1a1a', '#00e886'] },
+  { id: 'contrast-light', name: 'Contrast Light', colors: ['#ffffff', '#f0f0f0', '#005fcc'] },
+];
+
+const EXT_CATEGORIES = {
   Images: ['png','jpg','jpeg','gif','webp','svg','bmp','ico','avif'],
   Video: ['mp4','webm','mov','mkv'],
   Audio: ['mp3','wav','ogg','flac','m4a'],
-  Docs: ['txt','md','pdf','json','csv','log','xml','yaml','yml'],
-  Archives: ['zip','tar','gz','7z','rar'],
+  Documents: ['txt','md','pdf','json','csv','log','xml','yaml','yml'],
+  Archives: ['zip','7z','tar','gz','rar'],
   '3D Models': ['glb','gltf','obj','stl','ply'],
   Flash: ['swf'],
   Code: ['rs','ts','js','py','php','c','cpp','h','go','sh','ps1','css','html']
 };
 
+const IMG_EXTS = new Set(['png','jpg','jpeg','gif','webp','bmp','ico','avif']);
+const VID_EXTS = new Set(['mp4','webm','mov','mkv']);
+const AUD_EXTS = new Set(['mp3','wav','ogg','flac','m4a']);
+const MODEL_EXTS = new Set(['glb','gltf','obj','stl','ply']);
+const ZIP_EXTS = new Set(['zip','7z','tar','gz','rar']);
+
 let me = null;
 let authMode = 'login';
 let allFiles = [];
+let allMdFiles = [];
 let filesMeta = { total: 0, page: 1, limit: 24, total_pages: 1 };
 let viewMode = localStorage.getItem('7db_view') || 'grid';
 let thumbSize = localStorage.getItem('7db_size') || 'md';
 let previewIndex = -1;
 let editingMdId = null;
 let searchDebounce = null;
+let adminData = null;
+let adminExts = new Set();
+let adminUsersPage = 1;
 
 function toast(msg, kind = 'ok') {
   const t = $('toast');
@@ -480,22 +647,42 @@ async function api(path, opts = {}) {
 function applyPrefs(theme, density) {
   document.documentElement.dataset.theme = theme || 'earth-dark';
   document.documentElement.dataset.density = density || 'comfortable';
+  document.querySelectorAll('.theme-card').forEach((c) => c.classList.toggle('active', c.dataset.theme === (theme || 'earth-dark')));
+  document.querySelectorAll('#density-group .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.density === (density || 'comfortable')));
+}
+
+function buildThemeCards() {
+  const grid = $('theme-cards');
+  grid.innerHTML = '';
+  for (const t of THEMES) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'theme-card';
+    card.dataset.theme = t.id;
+    card.innerHTML = `<div class="swatches">${t.colors.map((c) => `<span class="swatch-dot" style="background:${c}"></span>`).join('')}</div><strong>${t.name}</strong>`;
+    card.onclick = async () => {
+      const density = document.documentElement.dataset.density || 'comfortable';
+      applyPrefs(t.id, density);
+      await api('/web/prefs', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme: t.id, density }) });
+      toast('Theme set to ' + t.name);
+    };
+    grid.appendChild(card);
+  }
+  document.querySelectorAll('#density-group .seg-btn').forEach((b) => {
+    b.onclick = async () => {
+      const theme = document.documentElement.dataset.theme || 'earth-dark';
+      applyPrefs(theme, b.dataset.density);
+      await api('/web/prefs', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme, density: b.dataset.density }) });
+      toast('Density updated');
+    };
+  });
 }
 
 function renderMdPreview() {
   const src = $('md-source').value;
-  if (window.marked && window.DOMPurify) {
-    $('md-live-preview').innerHTML = DOMPurify.sanitize(marked.parse(src));
-  } else {
-    $('md-live-preview').textContent = src;
-  }
+  if (window.marked && window.DOMPurify) $('md-live-preview').innerHTML = DOMPurify.sanitize(marked.parse(src));
+  else $('md-live-preview').textContent = src;
 }
-
-const IMG_EXTS = new Set(['png','jpg','jpeg','gif','webp','bmp','ico','avif']);
-const VID_EXTS = new Set(['mp4','webm','mov','mkv']);
-const AUD_EXTS = new Set(['mp3','wav','ogg','flac','m4a']);
-const MODEL_EXTS = new Set(['glb','gltf','obj','stl','ply']);
-const ZIP_EXTS = new Set(['zip','tar','gz','7z','rar']);
 
 function buildThumbEl(f) {
   const box = document.createElement('div');
@@ -503,16 +690,14 @@ function buildThumbEl(f) {
   const ext = (f.extension || '').toLowerCase();
   if (IMG_EXTS.has(ext)) {
     const img = document.createElement('img');
-    img.src = f.raw_url || (f.url + '?raw=1');
-    img.alt = f.original_name;
-    img.loading = 'lazy';
+    img.src = f.raw_url || (f.url + '?raw=1'); img.alt = f.original_name; img.loading = 'lazy';
     box.appendChild(img);
   } else if (VID_EXTS.has(ext)) {
     const vid = document.createElement('video');
     vid.src = f.raw_url || (f.url + '?raw=1');
     vid.muted = true; vid.loop = true; vid.playsInline = true; vid.preload = 'metadata';
     box.onmouseenter = () => vid.play().catch(() => {});
-    box.onmouseleave = () => { vid.pause(); };
+    box.onmouseleave = () => vid.pause();
     box.appendChild(vid);
   } else {
     const tile = document.createElement('div');
@@ -520,13 +705,12 @@ function buildThumbEl(f) {
     else if (ext === 'swf') { tile.className = 'thumb-tile tile-swf'; tile.innerHTML = `SWF<small>Flash</small>`; }
     else if (ext === 'md') { tile.className = 'thumb-tile tile-md'; tile.innerHTML = `MD<small>Markdown</small>`; }
     else if (MODEL_EXTS.has(ext)) { tile.className = 'thumb-tile tile-model'; tile.innerHTML = `3D<small>${ext}</small>`; }
-    else if (ZIP_EXTS.has(ext)) { tile.className = 'thumb-tile tile-zip'; tile.innerHTML = `ZIP<small>Archive</small>`; }
+    else if (ZIP_EXTS.has(ext)) { tile.className = 'thumb-tile tile-zip'; tile.innerHTML = `${ext.toUpperCase()}<small>Archive</small>`; }
     else { tile.className = 'thumb-tile tile-doc'; tile.innerHTML = `${(ext || 'FILE').toUpperCase()}<small>File</small>`; }
     box.appendChild(tile);
   }
   const badge = document.createElement('span');
-  badge.className = 'ext-pill';
-  badge.textContent = (ext || 'FILE').toUpperCase();
+  badge.className = 'ext-pill'; badge.textContent = (ext || 'FILE').toUpperCase();
   box.appendChild(badge);
   return box;
 }
@@ -550,24 +734,21 @@ function renderPagination() {
   info.className = 'muted';
   info.textContent = `Showing ${start}–${end} of ${filesMeta.total} files`;
   bar.appendChild(info);
-
   if (filesMeta.total_pages <= 1) return;
   const btns = document.createElement('div');
   btns.className = 'page-btns';
-  const mkBtn = (label, targetPage, active = false, disabled = false) => {
+  const mk = (label, p, active = false, disabled = false) => {
     const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'btn sm' + (active ? ' primary' : '');
-    b.textContent = label;
-    b.disabled = disabled;
-    b.onclick = () => { filesMeta.page = targetPage; loadFiles(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+    b.type = 'button'; b.className = 'btn sm' + (active ? ' primary' : '');
+    b.textContent = label; b.disabled = disabled;
+    b.onclick = () => { filesMeta.page = p; loadFiles(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
     return b;
   };
-  btns.appendChild(mkBtn('« Prev', filesMeta.page - 1, false, filesMeta.page <= 1));
-  const lo = Math.max(1, filesMeta.page - 2);
-  const hi = Math.min(filesMeta.total_pages, filesMeta.page + 2);
-  for (let p = lo; p <= hi; p++) btns.appendChild(mkBtn(String(p), p, p === filesMeta.page));
-  btns.appendChild(mkBtn('Next »', filesMeta.page + 1, false, filesMeta.page >= filesMeta.total_pages));
+  btns.appendChild(mk('« Prev', filesMeta.page - 1, false, filesMeta.page <= 1));
+  for (let p = Math.max(1, filesMeta.page - 2); p <= Math.min(filesMeta.total_pages, filesMeta.page + 2); p++) {
+    btns.appendChild(mk(String(p), p, p === filesMeta.page));
+  }
+  btns.appendChild(mk('Next »', filesMeta.page + 1, false, filesMeta.page >= filesMeta.total_pages));
   bar.appendChild(btns);
 }
 
@@ -585,18 +766,13 @@ function renderFiles() {
     card.className = 'file-card';
     const thumb = buildThumbEl(f);
     thumb.onclick = () => openPreviewAt(idx);
-
     const body = document.createElement('div');
     body.className = 'card-body';
-
     const infoWrap = document.createElement('div');
     infoWrap.style.minWidth = '0';
     const title = document.createElement('div');
-    title.className = 'card-title';
-    title.title = f.original_name;
-    title.textContent = f.original_name;
+    title.className = 'card-title'; title.title = f.original_name; title.textContent = f.original_name;
     title.onclick = () => openPreviewAt(idx);
-
     const meta = document.createElement('div');
     meta.className = 'card-meta';
     meta.innerHTML = `<span>${fmtBytes(f.size_bytes)} · ${f.view_count} views</span><span>${(f.created_at || '').slice(0, 10)}${f.deleted_at ? ' · TRASH' : ''}</span>`;
@@ -623,50 +799,11 @@ function renderFiles() {
       purge.onclick = async () => { await api('/web/files/' + f.id, { method: 'DELETE' }); toast('Permanently deleted'); loadFiles(); };
       actions.append(rest, purge);
     }
-
     body.append(infoWrap, actions);
     card.append(thumb, body);
     list.appendChild(card);
   });
   renderPagination();
-}
-
-async function loadMarkdownLibrary() {
-  const data = await api('/web/files?type=markdown&limit=100&page=1');
-  const mdFiles = data.files || [];
-  const mdList = $('md-list');
-  mdList.innerHTML = '';
-  if (!mdFiles.length) {
-    mdList.innerHTML = '<p class="muted">No Markdown files yet. Create one above!</p>';
-    return;
-  }
-  for (const f of mdFiles) {
-    const row = document.createElement('div');
-    row.className = 'item';
-    row.innerHTML = `<div><a href="${f.url}" target="_blank" rel="noopener">${f.original_name}</a><p class="muted">${fmtBytes(f.size_bytes)} · ${f.created_at}</p></div>`;
-    const right = document.createElement('div');
-    right.className = 'row';
-    const editBtn = document.createElement('button');
-    editBtn.className = 'btn primary sm';
-    editBtn.textContent = 'Edit';
-    editBtn.onclick = async () => {
-      const doc = await api('/web/markdown/' + f.id);
-      editingMdId = doc.id;
-      $('md-editor-heading').textContent = 'Editing: ' + doc.original_name;
-      $('md-filename').value = doc.original_name;
-      $('md-filename').disabled = true;
-      $('md-source').value = doc.content;
-      $('btn-md-save').textContent = 'Save Changes';
-      renderMdPreview();
-    };
-    const cp = document.createElement('button');
-    cp.className = 'btn sm';
-    cp.textContent = 'Copy Link';
-    cp.onclick = async () => { await navigator.clipboard.writeText(f.url); toast('Link copied!'); };
-    right.append(editBtn, cp);
-    row.append(right);
-    mdList.appendChild(row);
-  }
 }
 
 async function loadFiles() {
@@ -684,23 +821,66 @@ async function loadFiles() {
   renderFiles();
 }
 
+function renderMdLibrary() {
+  const q = $('md-search').value.trim().toLowerCase();
+  const list = $('md-list');
+  list.innerHTML = '';
+  const items = allMdFiles.filter((f) => !q || f.original_name.toLowerCase().includes(q));
+  if (!items.length) {
+    list.innerHTML = '<p class="muted">No Markdown documents yet. Click <strong>+ New Markdown</strong> to create one.</p>';
+    return;
+  }
+  for (const f of items) {
+    const card = document.createElement('div');
+    card.className = 'entity-card';
+    card.innerHTML = `<a href="${f.url}" target="_blank" rel="noopener">${f.original_name}</a><p class="muted">${fmtBytes(f.size_bytes)} · ${f.view_count} views · ${(f.created_at || '').slice(0, 10)}</p>`;
+    const row = document.createElement('div');
+    row.className = 'row';
+    const editBtn = document.createElement('button');
+    editBtn.className = 'btn primary sm'; editBtn.textContent = 'Edit';
+    editBtn.onclick = async () => {
+      const doc = await api('/web/markdown/' + f.id);
+      editingMdId = doc.id;
+      $('md-modal-title').textContent = 'Editing ' + doc.original_name;
+      $('md-filename').value = doc.original_name; $('md-filename').disabled = true;
+      $('md-source').value = doc.content; $('btn-md-save').textContent = 'Save Changes';
+      renderMdPreview();
+      $('md-modal').classList.remove('hidden');
+    };
+    const cp = document.createElement('button');
+    cp.className = 'btn sm'; cp.textContent = 'Copy Link';
+    cp.onclick = async () => { await navigator.clipboard.writeText(f.url); toast('Link copied!'); };
+    row.append(editBtn, cp);
+    card.appendChild(row);
+    list.appendChild(card);
+  }
+}
+
+async function loadMarkdownLibrary() {
+  const data = await api('/web/files?type=markdown&limit=100&page=1');
+  allMdFiles = data.files || [];
+  renderMdLibrary();
+}
+
 async function loadWebsites() {
   const sites = await api('/web/websites');
   const list = $('website-list');
   list.innerHTML = '';
   if (!sites.length) {
-    list.innerHTML = '<p class="muted">No hosted websites yet.</p>';
+    list.innerHTML = '<p class="muted">No hosted websites yet. Click <strong>+ Publish Website</strong> to upload a ZIP package.</p>';
     return;
   }
   for (const s of sites) {
+    const card = document.createElement('div');
+    card.className = 'entity-card';
+    card.innerHTML = `<a href="${s.url}" target="_blank" rel="noopener">${s.slug}/</a><p class="muted">${s.file_count} files · ${fmtBytes(s.total_bytes)} · updated ${(s.updated_at || '').slice(0, 10)}</p>`;
     const row = document.createElement('div');
-    row.className = 'item';
-    row.innerHTML = `<div><a href="${s.url}" target="_blank" rel="noopener">${s.slug}/</a><p class="muted">${s.file_count} files · ${fmtBytes(s.total_bytes)} · updated ${s.updated_at}</p></div>`;
-    const right = document.createElement('div');
-    right.className = 'row';
+    row.className = 'row';
+    const upd = document.createElement('button');
+    upd.className = 'btn sm'; upd.textContent = 'Update ZIP';
+    upd.onclick = () => { $('ws-slug').value = s.slug; $('ws-title').value = s.title; $('ws-modal').classList.remove('hidden'); };
     const ren = document.createElement('button');
-    ren.className = 'btn sm';
-    ren.textContent = 'Rename';
+    ren.className = 'btn sm'; ren.textContent = 'Rename';
     ren.onclick = async () => {
       const next = prompt('New website slug:', s.slug);
       if (!next || next === s.slug) return;
@@ -712,32 +892,26 @@ async function loadWebsites() {
       } catch (e) { toast(e.message, 'error'); }
     };
     const del = document.createElement('button');
-    del.className = 'btn danger sm';
-    del.textContent = 'Delete';
+    del.className = 'btn danger sm'; del.textContent = 'Delete';
     del.onclick = async () => {
       if (!confirm('Delete website ' + s.slug + '?')) return;
       await api('/web/websites/' + encodeURIComponent(s.slug), { method: 'DELETE' });
       toast('Website deleted'); loadWebsites();
     };
-    right.append(ren, del);
-    row.append(right);
-    list.appendChild(row);
+    row.append(upd, ren, del);
+    card.appendChild(row);
+    list.appendChild(card);
   }
 }
 
 async function loadMail() {
   const data = await api('/web/mail/overview');
   if (!data.enabled) return;
-  if (data.webmail_url) {
-    $('btn-open-webmail').href = data.webmail_url;
-    $('btn-open-webmail').classList.remove('hidden');
-  }
+  if (data.webmail_url) { $('btn-open-webmail').href = data.webmail_url; $('btn-open-webmail').classList.remove('hidden'); }
   const domSel = $('mc-domain');
   domSel.innerHTML = '';
   for (const d of data.domains) {
-    const opt = document.createElement('option');
-    opt.value = d.name; opt.textContent = '@' + d.name;
-    domSel.appendChild(opt);
+    const opt = document.createElement('option'); opt.value = d.name; opt.textContent = '@' + d.name; domSel.appendChild(opt);
   }
   const list = $('mail-list');
   list.innerHTML = '';
@@ -746,16 +920,16 @@ async function loadMail() {
     return;
   }
   for (const m of data.mailboxes) {
+    const card = document.createElement('div');
+    card.className = 'entity-card';
+    card.innerHTML = `<strong>${m.email}</strong><p class="muted">${m.display_name || 'No display name'} · created ${(m.created_at || '').slice(0, 10)}</p>`;
     const row = document.createElement('div');
-    row.className = 'item';
-    row.innerHTML = `<div><strong>${m.email}</strong><p class="muted">${m.display_name || 'No display name'} · created ${m.created_at}</p></div>`;
-    const right = document.createElement('div');
-    right.className = 'row';
+    row.className = 'row';
     const cp = document.createElement('button');
     cp.className = 'btn sm'; cp.textContent = 'Copy';
     cp.onclick = async () => { await navigator.clipboard.writeText(m.email); toast('Copied ' + m.email); };
     const pw = document.createElement('button');
-    pw.className = 'btn sm'; pw.textContent = 'Change Password';
+    pw.className = 'btn sm'; pw.textContent = 'Password';
     pw.onclick = async () => {
       const next = prompt('New password for ' + m.email + ' (min 8 chars):');
       if (!next) return;
@@ -768,59 +942,83 @@ async function loadMail() {
     del.className = 'btn danger sm'; del.textContent = 'Delete';
     del.onclick = async () => {
       if (prompt('Type ' + m.email + ' to permanently delete:') !== m.email) return;
-      try {
-        await api('/web/mail/accounts/' + m.id, { method: 'DELETE' });
-        toast('Mailbox deleted'); loadMail();
-      } catch (e) { toast(e.message, 'error'); }
+      try { await api('/web/mail/accounts/' + m.id, { method: 'DELETE' }); toast('Mailbox deleted'); loadMail(); }
+      catch (e) { toast(e.message, 'error'); }
     };
-    right.append(cp, pw, del);
-    row.append(right);
-    list.appendChild(row);
+    row.append(cp, pw, del);
+    card.appendChild(row);
+    list.appendChild(card);
   }
 }
 
-async function loadAdmin() {
-  const data = await api('/web/admin/overview');
-  const s = data.stats;
-  $('admin-stats').innerHTML = `
-    <div class="stat"><strong>${s.total_users}</strong><span class="muted">Users</span></div>
-    <div class="stat"><strong>${s.active_files}</strong><span class="muted">Active Files</span></div>
-    <div class="stat"><strong>${s.total_websites}</strong><span class="muted">Websites</span></div>
-    <div class="stat"><strong>${s.total_mailboxes}</strong><span class="muted">Mailboxes</span></div>
-    <div class="stat"><strong>${fmtBytes(s.total_bytes)}</strong><span class="muted">Storage</span></div>
-    <div class="stat"><strong>${s.total_views}</strong><span class="muted">Total Views</span></div>
-  `;
-  const cfg = data.settings;
-  $('adm-site-name').value = cfg.site_name;
-  $('adm-public-url').value = cfg.public_url;
-  $('adm-reg-mode').value = cfg.registration_mode;
-  $('adm-reg-key').value = cfg.registration_key;
-  $('adm-max-mb').value = cfg.max_file_size_mb;
-  $('adm-slug-len').value = cfg.slug_length;
-  $('adm-retention').value = cfg.retention_days;
-  $('adm-extensions').value = cfg.allowed_extensions.join(', ');
-  $('adm-st-url').value = cfg.stalwart_api_url || '';
-  $('adm-st-token').value = cfg.stalwart_api_token || '';
-  $('adm-st-webmail').value = cfg.stalwart_webmail_url || '';
-  $('adm-st-excl').value = (cfg.stalwart_excluded_domains || []).join(', ');
+function renderExtensionCards() {
+  const grid = $('ext-category-cards');
+  grid.innerHTML = '';
+  const known = new Set();
+  const buildCard = (cat, exts) => {
+    const card = document.createElement('div');
+    card.className = 'ext-cat-card';
+    const allOn = exts.every((x) => adminExts.has(x));
+    const head = document.createElement('div');
+    head.className = 'between';
+    head.innerHTML = `<strong>${cat}</strong>`;
+    const toggle = document.createElement('button');
+    toggle.type = 'button'; toggle.className = 'btn sm';
+    toggle.textContent = allOn ? 'Disable All' : 'Enable All';
+    toggle.onclick = () => {
+      for (const x of exts) { if (allOn) adminExts.delete(x); else adminExts.add(x); }
+      renderExtensionCards();
+    };
+    head.appendChild(toggle);
+    const wrap = document.createElement('div');
+    wrap.className = 'ext-chip-wrap';
+    for (const x of exts) {
+      known.add(x);
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'ext-chip' + (adminExts.has(x) ? ' on' : '');
+      chip.textContent = '.' + x;
+      chip.onclick = () => { if (adminExts.has(x)) adminExts.delete(x); else adminExts.add(x); renderExtensionCards(); };
+      wrap.appendChild(chip);
+    }
+    card.append(head, wrap);
+    grid.appendChild(card);
+  };
+  for (const [cat, exts] of Object.entries(EXT_CATEGORIES)) buildCard(cat, exts);
+  const custom = Array.from(adminExts).filter((x) => !known.has(x));
+  if (custom.length) buildCard('Custom', custom);
+}
+
+function renderAdminUsers() {
+  if (!adminData) return;
+  const q = $('adm-user-search').value.trim().toLowerCase();
+  const rf = $('adm-user-role-filter').value;
+  const filtered = adminData.users.filter((u) => {
+    if (q && !u.email.toLowerCase().includes(q)) return false;
+    if (rf === 'admin' && u.role !== 'admin') return false;
+    if (rf === 'user' && u.role !== 'user') return false;
+    if (rf === 'banned' && !u.is_banned) return false;
+    return true;
+  });
+  const perPage = 15;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
+  adminUsersPage = Math.min(adminUsersPage, totalPages);
+  const slice = filtered.slice((adminUsersPage - 1) * perPage, adminUsersPage * perPage);
 
   const tbody = $('admin-users-body');
   tbody.innerHTML = '';
-  for (const u of data.users) {
+  for (const u of slice) {
     const tr = document.createElement('tr');
     tr.innerHTML = `<td>${u.email}</td><td><span class="pill">${u.role}</span></td><td>${u.file_count}</td><td>${fmtBytes(u.total_bytes)}</td><td>${u.is_banned ? 'Banned' : 'Active'}</td><td></td>`;
     const td = tr.lastElementChild;
     const roleBtn = document.createElement('button');
-    roleBtn.className = 'btn sm';
-    roleBtn.textContent = u.role === 'admin' ? 'Make User' : 'Make Admin';
+    roleBtn.className = 'btn sm'; roleBtn.textContent = u.role === 'admin' ? 'Make User' : 'Make Admin';
     roleBtn.onclick = async () => {
       await api('/web/admin/users/' + u.id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: u.role === 'admin' ? 'user' : 'admin' }) });
       toast('Updated role'); loadAdmin();
     };
     const banBtn = document.createElement('button');
-    banBtn.className = 'btn danger sm';
-    banBtn.style.marginLeft = '6px';
-    banBtn.textContent = u.is_banned ? 'Unban' : 'Ban';
+    banBtn.className = 'btn danger sm'; banBtn.style.marginLeft = '6px'; banBtn.textContent = u.is_banned ? 'Unban' : 'Ban';
     banBtn.onclick = async () => {
       try {
         await api('/web/admin/users/' + u.id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_banned: !u.is_banned }) });
@@ -830,17 +1028,60 @@ async function loadAdmin() {
     td.append(roleBtn, banBtn);
     tbody.appendChild(tr);
   }
+  const bar = $('adm-users-pagination');
+  bar.innerHTML = `<span class="muted">${filtered.length} users (page ${adminUsersPage} of ${totalPages})</span>`;
+  if (totalPages > 1) {
+    const btns = document.createElement('div'); btns.className = 'page-btns';
+    const prev = document.createElement('button'); prev.className = 'btn sm'; prev.textContent = '« Prev'; prev.disabled = adminUsersPage <= 1; prev.onclick = () => { adminUsersPage--; renderAdminUsers(); };
+    const next = document.createElement('button'); next.className = 'btn sm'; next.textContent = 'Next »'; next.disabled = adminUsersPage >= totalPages; next.onclick = () => { adminUsersPage++; renderAdminUsers(); };
+    btns.append(prev, next); bar.appendChild(btns);
+  }
+}
 
-  const auditBody = $('admin-audit-body');
-  auditBody.innerHTML = '';
-  for (const ev of data.audit_events || []) {
+function renderAdminAudit() {
+  if (!adminData) return;
+  const q = $('adm-audit-search').value.trim().toLowerCase();
+  const body = $('admin-audit-body');
+  body.innerHTML = '';
+  for (const ev of adminData.audit_events || []) {
+    if (q && !ev.action.toLowerCase().includes(q) && !(ev.actor_email || '').toLowerCase().includes(q) && !ev.detail.toLowerCase().includes(q)) continue;
     const tr = document.createElement('tr');
     tr.innerHTML = `<td class="muted">${ev.created_at}</td><td>${ev.actor_email || '—'}</td><td><code>${ev.action}</code></td><td>${ev.detail}</td>`;
-    auditBody.appendChild(tr);
+    body.appendChild(tr);
   }
+}
+
+async function loadAdmin() {
+  adminData = await api('/web/admin/overview');
+  const s = adminData.stats;
+  $('admin-stats').innerHTML = `
+    <div class="stat"><strong>${s.total_users}</strong><span class="muted">Users</span></div>
+    <div class="stat"><strong>${s.active_files}</strong><span class="muted">Active Files</span></div>
+    <div class="stat"><strong>${s.total_websites}</strong><span class="muted">Websites</span></div>
+    <div class="stat"><strong>${s.total_mailboxes}</strong><span class="muted">Mailboxes</span></div>
+    <div class="stat"><strong>${fmtBytes(s.total_bytes)}</strong><span class="muted">Storage</span></div>
+    <div class="stat"><strong>${s.total_views}</strong><span class="muted">Total Views</span></div>
+  `;
+  const cfg = adminData.settings;
+  $('adm-site-name').value = cfg.site_name;
+  $('adm-public-url').value = cfg.public_url;
+  $('adm-reg-mode').value = cfg.registration_mode;
+  $('adm-reg-key').value = cfg.registration_key;
+  $('adm-max-mb').value = cfg.max_file_size_mb;
+  $('adm-slug-len').value = cfg.slug_length;
+  $('adm-retention').value = cfg.retention_days;
+  $('adm-st-url').value = cfg.stalwart_api_url || '';
+  $('adm-st-token').value = cfg.stalwart_api_token || '';
+  $('adm-st-webmail').value = cfg.stalwart_webmail_url || '';
+  $('adm-st-excl').value = (cfg.stalwart_excluded_domains || []).join(', ');
+
+  adminExts = new Set(cfg.allowed_extensions || []);
+  renderExtensionCards();
+  renderAdminUsers();
+  renderAdminAudit();
 
   const mailDir = await api('/web/admin/mail');
-  $('admin-mail-panel').classList.toggle('hidden', !mailDir.enabled);
+  $('atab-maildir').classList.toggle('hidden', !mailDir.enabled);
   if (mailDir.enabled) {
     const trackedMap = new Map(mailDir.tracked.map((m) => [m.stalwart_account_id, m]));
     const mb = $('admin-mail-body');
@@ -867,182 +1108,28 @@ async function loadAdmin() {
   }
 }
 
-async function boot() {
-  const data = await api('/web/me');
-  $('site-title').textContent = data.settings.site_name;
-  document.title = data.settings.site_name;
-  $('upload-limits').textContent = `Max ${data.settings.max_file_size_mb} MiB · ${data.settings.allowed_extensions.length} allowed file types`;
-
-  me = data.user;
-  const signedIn = Boolean(me);
-  $('auth-section').classList.toggle('hidden', signedIn);
-  $('app-section').classList.toggle('hidden', !signedIn);
-  $('btn-logout').classList.toggle('hidden', !signedIn);
-  $('user-pill').classList.toggle('hidden', !signedIn);
-
-  if (!signedIn) {
-    $('first-run-note').classList.toggle('hidden', data.has_users);
-    if (!data.has_users) setAuthMode('register');
-    $('reg-key-wrap').classList.toggle('hidden', authMode !== 'register' || !data.has_users || data.settings.registration_mode !== 'key');
-    return;
-  }
-
-  applyPrefs(me.theme, me.density);
-  $('pref-theme').value = me.theme || 'earth-dark';
-  $('pref-density').value = me.density || 'comfortable';
-  $('user-pill').textContent = `${me.email} (${me.role})`;
-  $('acct-server-url').textContent = window.location.origin;
-  $('acct-api-key').textContent = me.api_key;
-  $('tab-admin').classList.toggle('hidden', me.role !== 'admin');
-  $('tab-mail').classList.toggle('hidden', !data.settings.mail_enabled);
-
-  await loadFiles();
-  await loadMarkdownLibrary();
-  await loadWebsites();
-  if (data.settings.mail_enabled) await loadMail();
-  if (me.role === 'admin') await loadAdmin();
+async function saveAdminSettingsPayload() {
+  const excl = $('adm-st-excl').value.split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  await api('/web/admin/settings', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      site_name: $('adm-site-name').value.trim(),
+      public_url: $('adm-public-url').value.trim(),
+      registration_mode: $('adm-reg-mode').value,
+      registration_key: $('adm-reg-key').value.trim(),
+      max_file_size_mb: Number($('adm-max-mb').value) || 100,
+      slug_length: Number($('adm-slug-len').value) || 6,
+      retention_days: Number($('adm-retention').value) || 30,
+      allowed_extensions: Array.from(adminExts),
+      stalwart_api_url: $('adm-st-url').value.trim(),
+      stalwart_api_token: $('adm-st-token').value.trim(),
+      stalwart_webmail_url: $('adm-st-webmail').value.trim(),
+      stalwart_excluded_domains: excl
+    })
+  });
+  toast('Server settings saved live!');
+  await boot();
 }
-
-function setAuthMode(mode) {
-  authMode = mode;
-  $('tab-login').classList.toggle('active', mode === 'login');
-  $('tab-reg').classList.toggle('active', mode === 'register');
-  $('auth-btn').textContent = mode === 'login' ? 'Sign In' : 'Create Account';
-  $('reg-key-wrap').classList.toggle('hidden', mode !== 'register');
-}
-
-$('tab-login').onclick = () => setAuthMode('login');
-$('tab-reg').onclick = () => setAuthMode('register');
-
-$('auth-form').onsubmit = async (e) => {
-  e.preventDefault();
-  try {
-    await api(authMode === 'login' ? '/web/login' : '/web/register', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: $('auth-email').value.trim(), password: $('auth-pass').value, reg_key: $('auth-regkey').value.trim() })
-    });
-    $('auth-pass').value = '';
-    toast(authMode === 'login' ? 'Signed in' : 'Account created');
-    await boot();
-  } catch (err) { toast(err.message, 'error'); }
-};
-
-$('btn-logout').onclick = async () => { await api('/web/logout', { method: 'POST' }); await boot(); };
-$('btn-copy-key').onclick = async () => { await navigator.clipboard.writeText(me.api_key); toast('API key copied'); };
-$('btn-reroll-key').onclick = async () => {
-  const res = await api('/web/reroll-key', { method: 'POST' });
-  me.api_key = res.api_key; $('acct-api-key').textContent = res.api_key; toast('API key rerolled');
-};
-
-async function savePrefs() {
-  const theme = $('pref-theme').value;
-  const density = $('pref-density').value;
-  applyPrefs(theme, density);
-  await api('/web/prefs', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme, density }) });
-  toast('Appearance saved');
-}
-$('pref-theme').onchange = savePrefs;
-$('pref-density').onchange = savePrefs;
-
-document.querySelectorAll('[data-pane]').forEach((btn) => {
-  btn.onclick = () => {
-    const p = btn.dataset.pane;
-    document.querySelectorAll('[data-pane]').forEach((b) => b.classList.toggle('active', b === btn));
-    ['files', 'markdown', 'websites', 'mail', 'account', 'admin'].forEach((id) => $('pane-' + id).classList.toggle('hidden', id !== p));
-    if (p === 'admin') loadAdmin();
-    if (p === 'websites') loadWebsites();
-    if (p === 'mail') loadMail();
-    if (p === 'markdown') loadMarkdownLibrary();
-  };
-});
-
-async function uploadFile(file) {
-  try {
-    const fd = new FormData(); fd.append('f', file);
-    const res = await api('/web/upload', { method: 'POST', body: fd });
-    toast('Uploaded: ' + res.url); await loadFiles();
-  } catch (err) { toast(err.message, 'error'); }
-}
-
-const dz = $('dropzone');
-dz.onclick = () => $('file-input').click();
-$('file-input').onchange = (e) => { if (e.target.files[0]) uploadFile(e.target.files[0]); e.target.value = ''; };
-dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('drag'); };
-dz.ondragleave = () => dz.classList.remove('drag');
-dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove('drag'); if (e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0]); };
-
-$('file-search').oninput = () => {
-  clearTimeout(searchDebounce);
-  searchDebounce = setTimeout(() => { filesMeta.page = 1; loadFiles(); }, 220);
-};
-$('file-type').onchange = () => { filesMeta.page = 1; loadFiles(); };
-$('file-sort').onchange = () => { filesMeta.page = 1; loadFiles(); };
-$('file-limit').onchange = () => { filesMeta.page = 1; loadFiles(); };
-$('show-trash').onchange = () => { filesMeta.page = 1; loadFiles(); };
-$('btn-refresh-files').onclick = loadFiles;
-$('view-grid').onclick = () => { viewMode = 'grid'; localStorage.setItem('7db_view', 'grid'); applyGridClasses(); };
-$('view-list').onclick = () => { viewMode = 'list'; localStorage.setItem('7db_view', 'list'); applyGridClasses(); };
-document.querySelectorAll('#size-group .seg-btn').forEach((b) => {
-  b.onclick = () => { thumbSize = b.dataset.size; localStorage.setItem('7db_size', thumbSize); applyGridClasses(); };
-});
-
-$('md-source').oninput = renderMdPreview;
-$('btn-md-new').onclick = () => {
-  editingMdId = null;
-  $('md-editor-heading').textContent = 'Create Markdown Document';
-  $('md-filename').disabled = false;
-  $('md-filename').value = '';
-  $('md-source').value = '';
-  $('btn-md-save').textContent = 'Publish Markdown';
-  renderMdPreview();
-};
-$('btn-md-save').onclick = async () => {
-  try {
-    if (editingMdId) {
-      await api('/web/markdown/' + editingMdId, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: $('md-source').value })
-      });
-      toast('Markdown updated (backup saved)');
-    } else {
-      const res = await api('/web/markdown', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filename: $('md-filename').value || 'untitled.md', content: $('md-source').value })
-      });
-      toast('Published: ' + res.url);
-      $('btn-md-new').click();
-    }
-    await loadFiles();
-  } catch (err) { toast(err.message, 'error'); }
-};
-
-$('website-form').onsubmit = async (e) => {
-  e.preventDefault();
-  const file = $('ws-zip').files[0];
-  if (!file) return;
-  try {
-    const fd = new FormData();
-    fd.append('slug', $('ws-slug').value.trim());
-    fd.append('title', $('ws-title').value.trim());
-    fd.append('zip', file);
-    const res = await api('/web/websites', { method: 'POST', body: fd });
-    toast('Published website: ' + res.url);
-    $('ws-slug').value = ''; $('ws-title').value = ''; $('ws-zip').value = '';
-    await loadWebsites();
-  } catch (err) { toast(err.message, 'error'); }
-};
-
-$('mail-create-form').onsubmit = async (e) => {
-  e.preventDefault();
-  try {
-    const res = await api('/web/mail/accounts', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ local_part: $('mc-local').value.trim(), domain: $('mc-domain').value, display_name: $('mc-display').value.trim(), password: $('mc-pass').value })
-    });
-    toast('Created mailbox: ' + res.email);
-    $('mc-local').value = ''; $('mc-display').value = ''; $('mc-pass').value = '';
-    await loadMail();
-  } catch (err) { toast(err.message, 'error'); }
-};
 
 function openPreviewAt(idx) {
   if (idx < 0 || idx >= allFiles.length) return;
@@ -1067,77 +1154,233 @@ function openPreviewAt(idx) {
   } else if (AUD_EXTS.has(ext)) {
     const a = document.createElement('audio'); a.src = raw; a.controls = true; a.autoplay = true; body.appendChild(a);
   } else {
-    const fr = document.createElement('iframe'); fr.className = 'modal-frame'; fr.src = f.url; body.appendChild(fr);
+    const fr = document.createElement('iframe');
+    fr.className = 'modal-frame';
+    fr.src = f.url + '?embed=1';
+    body.appendChild(fr);
   }
   $('preview-modal').classList.remove('hidden');
 }
+
 function closePreviewModal() {
   previewIndex = -1;
   $('preview-modal').classList.add('hidden');
   $('preview-body').innerHTML = '';
 }
+
+async function boot() {
+  const data = await api('/web/me');
+  $('site-title').textContent = data.settings.site_name;
+  document.title = data.settings.site_name;
+  $('upload-limits').textContent = `Max ${data.settings.max_file_size_mb} MiB · ${data.settings.allowed_extensions.length} allowed file types`;
+
+  me = data.user;
+  const signedIn = Boolean(me);
+  $('auth-section').classList.toggle('hidden', signedIn);
+  $('app-section').classList.toggle('hidden', !signedIn);
+  $('btn-logout').classList.toggle('hidden', !signedIn);
+  $('user-pill').classList.toggle('hidden', !signedIn);
+
+  if (!signedIn) {
+    $('first-run-note').classList.toggle('hidden', data.has_users);
+    if (!data.has_users) setAuthMode('register');
+    $('reg-key-wrap').classList.toggle('hidden', authMode !== 'register' || !data.has_users || data.settings.registration_mode !== 'key');
+    return;
+  }
+
+  applyPrefs(me.theme, me.density);
+  $('user-pill').textContent = `${me.email} (${me.role})`;
+  $('acct-server-url').textContent = window.location.origin;
+  $('acct-api-key').textContent = me.api_key;
+  $('tab-admin').classList.toggle('hidden', me.role !== 'admin');
+  $('tab-mail').classList.toggle('hidden', !data.settings.mail_enabled);
+
+  await loadFiles();
+  await loadMarkdownLibrary();
+  await loadWebsites();
+  if (data.settings.mail_enabled) await loadMail();
+  if (me.role === 'admin') await loadAdmin();
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  $('tab-login').classList.toggle('active', mode === 'login');
+  $('tab-reg').classList.toggle('active', mode === 'register');
+  $('auth-btn').textContent = mode === 'login' ? 'Sign In' : 'Create Account';
+  $('reg-key-wrap').classList.toggle('hidden', mode !== 'register');
+}
+
+buildThemeCards();
+$('tab-login').onclick = () => setAuthMode('login');
+$('tab-reg').onclick = () => setAuthMode('register');
+
+$('auth-form').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api(authMode === 'login' ? '/web/login' : '/web/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: $('auth-email').value.trim(), password: $('auth-pass').value, reg_key: $('auth-regkey').value.trim() })
+    });
+    $('auth-pass').value = '';
+    toast(authMode === 'login' ? 'Signed in' : 'Account created');
+    await boot();
+  } catch (err) { toast(err.message, 'error'); }
+};
+
+$('btn-logout').onclick = async () => { await api('/web/logout', { method: 'POST' }); await boot(); };
+$('btn-copy-key').onclick = async () => { await navigator.clipboard.writeText(me.api_key); toast('API key copied'); };
+$('btn-reroll-key').onclick = async () => {
+  const res = await api('/web/reroll-key', { method: 'POST' });
+  me.api_key = res.api_key; $('acct-api-key').textContent = res.api_key; toast('API key rerolled');
+};
+
+document.querySelectorAll('[data-pane]').forEach((btn) => {
+  btn.onclick = () => {
+    const p = btn.dataset.pane;
+    document.querySelectorAll('[data-pane]').forEach((b) => b.classList.toggle('active', b === btn));
+    ['files', 'markdown', 'websites', 'mail', 'account', 'admin'].forEach((id) => $('pane-' + id).classList.toggle('hidden', id !== p));
+    if (p === 'admin') loadAdmin();
+    if (p === 'websites') loadWebsites();
+    if (p === 'mail') loadMail();
+    if (p === 'markdown') loadMarkdownLibrary();
+  };
+});
+
+document.querySelectorAll('[data-apane]').forEach((btn) => {
+  btn.onclick = () => {
+    const p = btn.dataset.apane;
+    document.querySelectorAll('[data-apane]').forEach((b) => b.classList.toggle('active', b === btn));
+    ['general', 'extensions', 'users', 'maildir', 'audit'].forEach((id) => $('apane-' + id).classList.toggle('hidden', id !== p));
+  };
+});
+
+async function uploadFile(file) {
+  try {
+    const fd = new FormData(); fd.append('f', file);
+    const res = await api('/web/upload', { method: 'POST', body: fd });
+    toast('Uploaded: ' + res.url); await loadFiles();
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+const dz = $('dropzone');
+dz.onclick = () => $('file-input').click();
+$('file-input').onchange = (e) => { if (e.target.files[0]) uploadFile(e.target.files[0]); e.target.value = ''; };
+dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('drag'); };
+dz.ondragleave = () => dz.classList.remove('drag');
+dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove('drag'); if (e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0]); };
+
+$('file-search').oninput = () => { clearTimeout(searchDebounce); searchDebounce = setTimeout(() => { filesMeta.page = 1; loadFiles(); }, 220); };
+$('file-type').onchange = () => { filesMeta.page = 1; loadFiles(); };
+$('file-sort').onchange = () => { filesMeta.page = 1; loadFiles(); };
+$('file-limit').onchange = () => { filesMeta.page = 1; loadFiles(); };
+$('show-trash').onchange = () => { filesMeta.page = 1; loadFiles(); };
+$('btn-refresh-files').onclick = loadFiles;
+$('view-grid').onclick = () => { viewMode = 'grid'; localStorage.setItem('7db_view', 'grid'); applyGridClasses(); };
+$('view-list').onclick = () => { viewMode = 'list'; localStorage.setItem('7db_view', 'list'); applyGridClasses(); };
+document.querySelectorAll('#size-group .seg-btn').forEach((b) => {
+  b.onclick = () => { thumbSize = b.dataset.size; localStorage.setItem('7db_size', thumbSize); applyGridClasses(); };
+});
+
+// Markdown modal
+$('md-search').oninput = renderMdLibrary;
+$('md-source').oninput = renderMdPreview;
+$('btn-open-md-create').onclick = () => {
+  editingMdId = null;
+  $('md-modal-title').textContent = 'New Markdown Document';
+  $('md-filename').disabled = false; $('md-filename').value = '';
+  $('md-source').value = ''; $('btn-md-save').textContent = 'Publish';
+  renderMdPreview();
+  $('md-modal').classList.remove('hidden');
+};
+$('btn-md-close').onclick = () => $('md-modal').classList.add('hidden');
+$('btn-md-save').onclick = async () => {
+  try {
+    if (editingMdId) {
+      await api('/web/markdown/' + editingMdId, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: $('md-source').value })
+      });
+      toast('Markdown updated (backup saved)');
+    } else {
+      const res = await api('/web/markdown', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: $('md-filename').value || 'untitled.md', content: $('md-source').value })
+      });
+      toast('Published: ' + res.url);
+    }
+    $('md-modal').classList.add('hidden');
+    await loadMarkdownLibrary();
+  } catch (err) { toast(err.message, 'error'); }
+};
+
+// Website modal
+$('btn-open-ws-modal').onclick = () => { $('ws-slug').value = ''; $('ws-title').value = ''; $('ws-zip').value = ''; $('ws-modal').classList.remove('hidden'); };
+$('btn-ws-close').onclick = () => $('ws-modal').classList.add('hidden');
+$('website-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const file = $('ws-zip').files[0]; if (!file) return;
+  try {
+    const fd = new FormData();
+    fd.append('slug', $('ws-slug').value.trim()); fd.append('title', $('ws-title').value.trim()); fd.append('zip', file);
+    const res = await api('/web/websites', { method: 'POST', body: fd });
+    toast('Published website: ' + res.url);
+    $('ws-modal').classList.add('hidden');
+    await loadWebsites();
+  } catch (err) { toast(err.message, 'error'); }
+};
+
+// Mail modal
+$('btn-open-mail-modal').onclick = () => $('mail-modal').classList.remove('hidden');
+$('btn-mail-close').onclick = () => $('mail-modal').classList.add('hidden');
+$('mail-create-form').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const res = await api('/web/mail/accounts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ local_part: $('mc-local').value.trim(), domain: $('mc-domain').value, display_name: $('mc-display').value.trim(), password: $('mc-pass').value })
+    });
+    toast('Created mailbox: ' + res.email);
+    $('mc-local').value = ''; $('mc-display').value = ''; $('mc-pass').value = '';
+    $('mail-modal').classList.add('hidden');
+    await loadMail();
+  } catch (err) { toast(err.message, 'error'); }
+};
+
+// Admin controls
+$('apane-general').onsubmit = async (e) => { e.preventDefault(); try { await saveAdminSettingsPayload(); } catch (err) { toast(err.message, 'error'); } };
+$('btn-save-exts').onclick = async () => { try { await saveAdminSettingsPayload(); } catch (err) { toast(err.message, 'error'); } };
+$('btn-add-ext').onclick = () => {
+  const val = $('adm-custom-ext').value.trim().replace(/^\.+/, '').toLowerCase();
+  if (!val || !/^[a-z0-9]+$/.test(val)) { toast('Enter alphanumeric extension only', 'error'); return; }
+  adminExts.add(val); $('adm-custom-ext').value = ''; renderExtensionCards();
+};
+$('adm-user-search').oninput = () => { adminUsersPage = 1; renderAdminUsers(); };
+$('adm-user-role-filter').onchange = () => { adminUsersPage = 1; renderAdminUsers(); };
+$('adm-audit-search').oninput = renderAdminAudit;
+$('btn-adm-check-update').onclick = async () => {
+  try {
+    const res = await api('/web/admin/check-update');
+    if (res.update_available) toast(`Server update v${res.latest_version} available!`);
+    else if (res.latest_version) toast(`Server is up to date (v${res.current_version}).`);
+    else toast(`Server v${res.current_version} (no GitHub releases published yet).`);
+  } catch (e) { toast('Update check failed: ' + e.message, 'error'); }
+};
+
+// Preview modal controls
 $('preview-prev').onclick = () => openPreviewAt(previewIndex - 1);
 $('preview-next').onclick = () => openPreviewAt(previewIndex + 1);
 $('preview-close').onclick = closePreviewModal;
 $('preview-modal').onclick = (e) => { if (e.target === $('preview-modal')) closePreviewModal(); };
 window.addEventListener('keydown', (e) => {
-  if (previewIndex < 0) return;
-  if (e.key === 'Escape') closePreviewModal();
-  else if (e.key === 'ArrowLeft' && previewIndex > 0) openPreviewAt(previewIndex - 1);
-  else if (e.key === 'ArrowRight' && previewIndex < allFiles.length - 1) openPreviewAt(previewIndex + 1);
+  if (e.key === 'Escape') {
+    closePreviewModal();
+    $('md-modal').classList.add('hidden');
+    $('ws-modal').classList.add('hidden');
+    $('mail-modal').classList.add('hidden');
+  } else if (previewIndex >= 0) {
+    if (e.key === 'ArrowLeft' && previewIndex > 0) openPreviewAt(previewIndex - 1);
+    else if (e.key === 'ArrowRight' && previewIndex < allFiles.length - 1) openPreviewAt(previewIndex + 1);
+  }
 });
-
-for (const [label, exts] of Object.entries(PRESETS)) {
-  const btn = document.createElement('button');
-  btn.type = 'button'; btn.className = 'btn sm'; btn.textContent = '+ ' + label;
-  btn.onclick = () => {
-    const cur = new Set($('adm-extensions').value.split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter(Boolean));
-    const allPresent = exts.every((x) => cur.has(x));
-    for (const x of exts) { if (allPresent) cur.delete(x); else cur.add(x); }
-    $('adm-extensions').value = Array.from(cur).join(', ');
-  };
-  $('ext-presets').appendChild(btn);
-}
-
-$('btn-adm-check-update').onclick = async () => {
-  try {
-    const res = await api('/web/admin/check-update');
-    if (res.update_available) {
-      toast(`Server update v${res.latest_version} is available! (current: v${res.current_version})`);
-    } else if (res.latest_version) {
-      toast(`Server is up to date (v${res.current_version}).`);
-    } else {
-      toast(`Server v${res.current_version} (no GitHub releases published yet).`);
-    }
-  } catch (e) { toast('Update check failed: ' + e.message, 'error'); }
-};
-
-$('admin-settings-form').onsubmit = async (e) => {
-  e.preventDefault();
-  try {
-    const exts = $('adm-extensions').value.split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
-    const excl = $('adm-st-excl').value.split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
-    await api('/web/admin/settings', {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        site_name: $('adm-site-name').value.trim(),
-        public_url: $('adm-public-url').value.trim(),
-        registration_mode: $('adm-reg-mode').value,
-        registration_key: $('adm-reg-key').value.trim(),
-        max_file_size_mb: Number($('adm-max-mb').value) || 100,
-        slug_length: Number($('adm-slug-len').value) || 6,
-        retention_days: Number($('adm-retention').value) || 30,
-        allowed_extensions: exts,
-        stalwart_api_url: $('adm-st-url').value.trim(),
-        stalwart_api_token: $('adm-st-token').value.trim(),
-        stalwart_webmail_url: $('adm-st-webmail').value.trim(),
-        stalwart_excluded_domains: excl
-      })
-    });
-    toast('Server settings saved live!');
-    await boot();
-  } catch (err) { toast(err.message, 'error'); }
-};
 
 boot();
 </script>

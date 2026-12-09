@@ -609,7 +609,15 @@ impl Database {
 
     pub fn update_user_prefs(&self, user_id: i64, theme: &str, density: &str) -> bool {
         let valid_theme = match theme {
-            "earth-dark" | "earth-light" | "midnight-violet" | "warm-paper" | "terminal" => theme,
+            "earth-dark"
+            | "earth-light"
+            | "violet-dark"
+            | "violet-light"
+            | "contrast-dark"
+            | "contrast-light"
+            | "midnight-violet"
+            | "warm-paper"
+            | "terminal" => theme,
             _ => "earth-dark",
         };
         let valid_density = match density {

@@ -107,12 +107,24 @@ interface AdminMailDirectory {
   tracked: { stalwart_account_id: string; owner_email: string | null }[];
 }
 
+const THEMES = [
+  { id: 'earth-dark', name: 'Earth Dark', swatches: ['#181613', '#25201a', '#8fbe73'] },
+  { id: 'earth-light', name: 'Earth Light', swatches: ['#f4efe6', '#fffcf7', '#567f43'] },
+  { id: 'violet-dark', name: 'Violet Dark', swatches: ['#17111f', '#251c30', '#f1d94f'] },
+  { id: 'violet-light', name: 'Violet Light', swatches: ['#faf6ff', '#ffffff', '#7f49c9'] },
+  { id: 'contrast-dark', name: 'High Contrast Dark', swatches: ['#050505', '#121212', '#00e886'] },
+  { id: 'contrast-light', name: 'High Contrast Light', swatches: ['#ffffff', '#f2f2f2', '#005fcc'] },
+  { id: 'midnight-violet', name: 'Midnight Violet', swatches: ['#090b16', '#12162b', '#8b86ff'] },
+  { id: 'warm-paper', name: 'Warm Paper', swatches: ['#f3ede1', '#fffbf3', '#3f7655'] },
+  { id: 'terminal', name: 'Terminal', swatches: ['#020705', '#05100b', '#34f27d'] },
+];
+
 const PRESETS: Record<string, string[]> = {
   Images: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico', 'avif'],
   Video: ['mp4', 'webm', 'mov', 'mkv'],
   Audio: ['mp3', 'wav', 'ogg', 'flac', 'm4a'],
   Docs: ['txt', 'md', 'pdf', 'json', 'csv', 'log', 'xml', 'yaml', 'yml'],
-  Archives: ['zip', 'tar', 'gz', '7z', 'rar'],
+  Archives: ['zip', '7z', 'tar', 'gz', 'rar'],
   '3D Models': ['glb', 'gltf', 'obj', 'stl', 'ply'],
   Flash: ['swf'],
   Code: ['rs', 'ts', 'js', 'py', 'php', 'c', 'cpp', 'h', 'go', 'sh', 'ps1', 'css', 'html'],
@@ -157,11 +169,56 @@ export class ServerPanelController {
   private thumbSize: 'sm' | 'md' | 'lg' = (localStorage.getItem('7db_nat_size') as 'sm' | 'md' | 'lg') || 'md';
   private previewIndex = -1;
   private searchTimer: number | undefined;
+  private activeTheme: string = localStorage.getItem('7db_nat_theme') || 'earth-dark';
+  private allowedExts = new Set<string>();
+  private adminUsers: AdminOverview['users'] = [];
+  private adminUsersPage = 1;
+  private adminAudit: AdminOverview['audit_events'] = [];
   private toast: (msg: string, kind?: 'info' | 'success' | 'error') => void;
 
   constructor(toast: (msg: string, kind?: 'info' | 'success' | 'error') => void) {
     this.toast = toast;
+    this.applyTheme(this.activeTheme);
+    this.renderThemeGrid();
     this.wireControls();
+  }
+
+  private applyTheme(themeId: string): void {
+    const valid = THEMES.some((t) => t.id === themeId) ? themeId : 'earth-dark';
+    this.activeTheme = valid;
+    document.documentElement.dataset.theme = valid;
+    localStorage.setItem('7db_nat_theme', valid);
+    document.querySelectorAll<HTMLButtonElement>('#nat-theme-grid .theme-card').forEach((c) => {
+      c.classList.toggle('active', c.dataset.theme === valid);
+    });
+  }
+
+  private renderThemeGrid(): void {
+    const grid = el('nat-theme-grid');
+    grid.innerHTML = '';
+    for (const t of THEMES) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `theme-card${t.id === this.activeTheme ? ' active' : ''}`;
+      card.dataset.theme = t.id;
+      card.innerHTML = `<div class="swatches">${t.swatches
+        .map((c) => `<span class="swatch-dot" style="background:${c}"></span>`)
+        .join('')}</div><strong>${t.name}</strong>`;
+      card.onclick = async () => {
+        this.applyTheme(t.id);
+        if (this.supported) {
+          try {
+            await webReq('PUT', 'web/prefs', { theme: t.id });
+            this.toast(`Theme set to ${t.name} (synced to server).`, 'success');
+          } catch {
+            this.toast(`Theme set to ${t.name}.`, 'success');
+          }
+        } else {
+          this.toast(`Theme set to ${t.name}.`, 'success');
+        }
+      };
+      grid.appendChild(card);
+    }
   }
 
   public async detectCapabilities(): Promise<boolean> {
@@ -175,6 +232,9 @@ export class ServerPanelController {
       this.isAdmin = me.user.role === 'admin';
       this.mailEnabled = Boolean(me.settings.mail_enabled);
       this.webmailUrl = me.settings.webmail_url || '';
+      if (me.user.theme) {
+        this.applyTheme(me.user.theme);
+      }
 
       document.querySelectorAll('.server-only').forEach((n) => n.classList.remove('hidden'));
       el('files-toolbar').classList.remove('hidden');
@@ -287,7 +347,7 @@ export class ServerPanelController {
         tile.innerHTML = `3D<small>${ext}</small>`;
       } else if (ZIP_EXTS.has(ext)) {
         tile.className = 'thumb-tile tile-zip';
-        tile.innerHTML = 'ZIP<small>Archive</small>';
+        tile.innerHTML = `${ext.toUpperCase()}<small>Archive</small>`;
       } else {
         tile.className = 'thumb-tile tile-doc';
         tile.innerHTML = `${(ext || 'FILE').toUpperCase()}<small>File</small>`;
@@ -380,7 +440,7 @@ export class ServerPanelController {
     } else {
       const fr = document.createElement('iframe');
       fr.className = 'modal-frame';
-      fr.src = f.url;
+      fr.src = `${f.url}?embed=1`;
       body.appendChild(fr);
     }
     el('nat-preview-modal').classList.remove('hidden');
@@ -483,19 +543,21 @@ export class ServerPanelController {
     const list = el('nat-md-list');
     list.innerHTML = '';
     if (!mds.length) {
-      list.innerHTML = '<p class="muted">No Markdown files yet.</p>';
+      list.innerHTML = '<p class="muted">No Markdown files yet. Click "+ New Document" to create one.</p>';
       return;
     }
     for (const f of mds) {
-      const row = document.createElement('div');
-      row.className = 'history-row';
-      const meta = document.createElement('div');
-      meta.className = 'history-meta';
-      meta.innerHTML = `<span class="history-name"></span><span class="history-sub">${fmtBytes(f.size_bytes)} · ${f.created_at}</span>`;
-      meta.firstElementChild!.textContent = f.original_name;
+      const card = document.createElement('article');
+      card.className = 'entity-card';
+      const title = document.createElement('div');
+      title.className = 'entity-title';
+      title.textContent = f.original_name;
+      const sub = document.createElement('div');
+      sub.className = 'muted';
+      sub.textContent = `${fmtBytes(f.size_bytes)} · ${f.view_count} views · ${(f.created_at || '').slice(0, 10)}`;
 
       const actions = document.createElement('div');
-      actions.className = 'history-actions';
+      actions.className = 'row-actions';
       const editBtn = document.createElement('button');
       editBtn.className = 'btn btn-primary btn-sm';
       editBtn.type = 'button';
@@ -507,15 +569,25 @@ export class ServerPanelController {
             `web/markdown/${f.id}`,
           );
           this.editingMdId = doc.id;
-          el('nat-md-heading').textContent = `Editing: ${doc.original_name}`;
+          el('nat-md-heading').textContent = 'Edit Markdown';
           const nameInput = el<HTMLInputElement>('nat-md-filename');
           nameInput.value = doc.original_name;
           nameInput.disabled = true;
           el<HTMLTextAreaElement>('nat-md-source').value = doc.content;
           el('btn-nat-md-save').textContent = 'Save Changes';
+          el('nat-md-modal').classList.remove('hidden');
         } catch (err) {
           this.toast(String(err), 'error');
         }
+      };
+
+      const copyBtn = document.createElement('button');
+      copyBtn.className = 'btn btn-ghost btn-sm';
+      copyBtn.type = 'button';
+      copyBtn.textContent = 'Copy';
+      copyBtn.onclick = async () => {
+        await navigator.clipboard.writeText(f.url);
+        this.toast('Link copied.', 'success');
       };
 
       const openBtn = document.createElement('button');
@@ -524,9 +596,9 @@ export class ServerPanelController {
       openBtn.textContent = 'Open';
       openBtn.onclick = () => void openUrl(f.url);
 
-      actions.append(editBtn, openBtn);
-      row.append(meta, actions);
-      list.appendChild(row);
+      actions.append(editBtn, copyBtn, openBtn);
+      card.append(title, sub, actions);
+      list.appendChild(card);
     }
   }
 
@@ -537,22 +609,24 @@ export class ServerPanelController {
       const sites = await webReq<WebsiteWithUrl[]>('GET', 'web/websites');
       list.innerHTML = '';
       if (!sites.length) {
-        list.innerHTML = '<p class="muted">No hosted websites yet.</p>';
+        list.innerHTML = '<p class="muted">No hosted websites yet. Click "+ Publish Website" to deploy a ZIP bundle.</p>';
         return;
       }
       for (const s of sites) {
-        const row = document.createElement('div');
-        row.className = 'history-row';
-        const meta = document.createElement('div');
-        meta.className = 'history-meta';
-        meta.innerHTML = `<span class="history-name"></span><span class="history-sub">${s.file_count} files · ${fmtBytes(s.total_bytes)} · ${s.updated_at}</span>`;
-        meta.firstElementChild!.textContent = `${s.slug}/`;
+        const card = document.createElement('article');
+        card.className = 'entity-card';
+        const title = document.createElement('div');
+        title.className = 'entity-title';
+        title.textContent = s.title || `${s.slug}/`;
+        const sub = document.createElement('div');
+        sub.className = 'muted';
+        sub.textContent = `/${s.slug}/ · ${s.file_count} files · ${fmtBytes(s.total_bytes)}`;
 
         const actions = document.createElement('div');
-        actions.className = 'history-actions';
+        actions.className = 'row-actions';
 
         const openBtn = document.createElement('button');
-        openBtn.className = 'btn btn-ghost btn-sm';
+        openBtn.className = 'btn btn-primary btn-sm';
         openBtn.type = 'button';
         openBtn.textContent = 'Open';
         openBtn.onclick = () => void openUrl(s.url);
@@ -596,8 +670,8 @@ export class ServerPanelController {
         };
 
         actions.append(openBtn, copyBtn, renBtn, delBtn);
-        row.append(meta, actions);
-        list.appendChild(row);
+        card.append(title, sub, actions);
+        list.appendChild(card);
       }
     } catch (err) {
       list.innerHTML = `<p class="muted">Failed to load websites: ${String(err)}</p>`;
@@ -623,19 +697,21 @@ export class ServerPanelController {
       const list = el('nat-mail-list');
       list.innerHTML = '';
       if (!data.mailboxes.length) {
-        list.innerHTML = '<p class="muted">No mailboxes assigned to your account.</p>';
+        list.innerHTML = '<p class="muted">No mailboxes yet. Click "+ Create Mailbox" to provision one.</p>';
         return;
       }
       for (const m of data.mailboxes) {
-        const row = document.createElement('div');
-        row.className = 'history-row';
-        const meta = document.createElement('div');
-        meta.className = 'history-meta';
-        meta.innerHTML = `<span class="history-name"></span><span class="history-sub">${m.display_name || 'No display name'} · ${m.created_at}</span>`;
-        meta.firstElementChild!.textContent = m.email;
+        const card = document.createElement('article');
+        card.className = 'entity-card';
+        const title = document.createElement('div');
+        title.className = 'entity-title';
+        title.textContent = m.email;
+        const sub = document.createElement('div');
+        sub.className = 'muted';
+        sub.textContent = `${m.display_name || 'No display name'} · ${(m.created_at || '').slice(0, 10)}`;
 
         const actions = document.createElement('div');
-        actions.className = 'history-actions';
+        actions.className = 'row-actions';
         const copyBtn = document.createElement('button');
         copyBtn.className = 'btn btn-ghost btn-sm';
         copyBtn.type = 'button';
@@ -673,12 +749,204 @@ export class ServerPanelController {
           }
         };
         actions.append(copyBtn, pwBtn, delBtn);
-        row.append(meta, actions);
-        list.appendChild(row);
+        card.append(title, sub, actions);
+        list.appendChild(card);
       }
     } catch (err) {
       this.toast(String(err), 'error');
     }
+  }
+
+  private renderExtensionCards(): void {
+    const grid = el('nat-ext-category-cards');
+    grid.innerHTML = '';
+    const known = new Set<string>();
+    for (const [label, exts] of Object.entries(PRESETS)) {
+      exts.forEach((x) => known.add(x));
+      const allOn = exts.every((x) => this.allowedExts.has(x));
+      const card = document.createElement('div');
+      card.className = 'ext-cat-card';
+      const head = document.createElement('div');
+      head.className = 'pane-head';
+      head.style.marginBottom = '0';
+      const h = document.createElement('strong');
+      h.textContent = label;
+      const tog = document.createElement('button');
+      tog.type = 'button';
+      tog.className = 'btn btn-ghost btn-sm';
+      tog.textContent = allOn ? 'Clear' : 'All';
+      tog.onclick = () => {
+        for (const x of exts) {
+          if (allOn) this.allowedExts.delete(x);
+          else this.allowedExts.add(x);
+        }
+        this.renderExtensionCards();
+      };
+      head.append(h, tog);
+
+      const chips = document.createElement('div');
+      chips.className = 'ext-chips';
+      for (const x of exts) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = `ext-chip${this.allowedExts.has(x) ? ' on' : ''}`;
+        chip.textContent = `.${x}`;
+        chip.onclick = () => {
+          if (this.allowedExts.has(x)) this.allowedExts.delete(x);
+          else this.allowedExts.add(x);
+          this.renderExtensionCards();
+        };
+        chips.appendChild(chip);
+      }
+      card.append(head, chips);
+      grid.appendChild(card);
+    }
+
+    const customWrap = el('nat-custom-ext-pills');
+    customWrap.innerHTML = '';
+    const customs = Array.from(this.allowedExts).filter((x) => !known.has(x)).sort();
+    for (const x of customs) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'ext-chip on';
+      chip.textContent = `.${x} ×`;
+      chip.onclick = () => {
+        this.allowedExts.delete(x);
+        this.renderExtensionCards();
+      };
+      customWrap.appendChild(chip);
+    }
+  }
+
+  private renderAdminUsers(): void {
+    const q = el<HTMLInputElement>('nat-adm-user-search').value.trim().toLowerCase();
+    const filter = el<HTMLSelectElement>('nat-adm-user-filter').value;
+    const filtered = this.adminUsers.filter((u) => {
+      if (q && !u.email.toLowerCase().includes(q)) return false;
+      if (filter === 'admin' && u.role !== 'admin') return false;
+      if (filter === 'banned' && !u.is_banned) return false;
+      return true;
+    });
+    const perPage = 15;
+    const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
+    if (this.adminUsersPage > totalPages) this.adminUsersPage = totalPages;
+    const slice = filtered.slice((this.adminUsersPage - 1) * perPage, this.adminUsersPage * perPage);
+
+    const usersEl = el('nat-admin-users');
+    usersEl.innerHTML = '';
+    if (!slice.length) {
+      usersEl.innerHTML = '<p class="muted">No users matched.</p>';
+    }
+    for (const u of slice) {
+      const row = document.createElement('div');
+      row.className = 'history-row';
+      const meta = document.createElement('div');
+      meta.className = 'history-meta';
+      meta.innerHTML = `<span class="history-name"></span><span class="history-sub">${u.role} · ${u.file_count} files · ${fmtBytes(u.total_bytes)}${u.is_banned ? ' · BANNED' : ''}</span>`;
+      meta.firstElementChild!.textContent = u.email;
+      const actions = document.createElement('div');
+      actions.className = 'history-actions';
+
+      const roleBtn = document.createElement('button');
+      roleBtn.className = 'btn btn-ghost btn-sm';
+      roleBtn.type = 'button';
+      roleBtn.textContent = u.role === 'admin' ? 'Make User' : 'Make Admin';
+      roleBtn.onclick = async () => {
+        await webReq('PATCH', `web/admin/users/${u.id}`, {
+          role: u.role === 'admin' ? 'user' : 'admin',
+        });
+        this.toast('Updated role.', 'success');
+        await this.loadAdmin();
+      };
+
+      const banBtn = document.createElement('button');
+      banBtn.className = 'btn btn-danger btn-sm';
+      banBtn.type = 'button';
+      banBtn.textContent = u.is_banned ? 'Unban' : 'Ban';
+      banBtn.onclick = async () => {
+        try {
+          await webReq('PATCH', `web/admin/users/${u.id}`, { is_banned: !u.is_banned });
+          this.toast('Updated user status.', 'info');
+          await this.loadAdmin();
+        } catch (err) {
+          this.toast(String(err), 'error');
+        }
+      };
+      actions.append(roleBtn, banBtn);
+      row.append(meta, actions);
+      usersEl.appendChild(row);
+    }
+
+    const pager = el('nat-admin-users-pager');
+    pager.innerHTML = `<span class="muted">${filtered.length} user(s) · page ${this.adminUsersPage}/${totalPages}</span>`;
+    if (totalPages > 1) {
+      const btns = document.createElement('div');
+      btns.className = 'page-btns';
+      const prev = document.createElement('button');
+      prev.type = 'button';
+      prev.className = 'btn btn-ghost btn-sm';
+      prev.textContent = '« Prev';
+      prev.disabled = this.adminUsersPage <= 1;
+      prev.onclick = () => {
+        this.adminUsersPage--;
+        this.renderAdminUsers();
+      };
+      const next = document.createElement('button');
+      next.type = 'button';
+      next.className = 'btn btn-ghost btn-sm';
+      next.textContent = 'Next »';
+      next.disabled = this.adminUsersPage >= totalPages;
+      next.onclick = () => {
+        this.adminUsersPage++;
+        this.renderAdminUsers();
+      };
+      btns.append(prev, next);
+      pager.appendChild(btns);
+    }
+  }
+
+  private renderAdminAudit(): void {
+    const q = el<HTMLInputElement>('nat-adm-audit-search').value.trim().toLowerCase();
+    const auditEl = el('nat-admin-audit');
+    auditEl.innerHTML = '';
+    const filtered = this.adminAudit.filter((ev) => {
+      if (!q) return true;
+      return `${ev.action} ${ev.actor_email || ''} ${ev.detail}`.toLowerCase().includes(q);
+    });
+    if (!filtered.length) {
+      auditEl.innerHTML = '<p class="muted">No audit events matched.</p>';
+      return;
+    }
+    for (const ev of filtered) {
+      const row = document.createElement('div');
+      row.className = 'history-row';
+      row.innerHTML = `<div class="history-meta"><span class="history-name">${ev.action}</span><span class="history-sub">${ev.created_at} · ${ev.actor_email || '—'} · ${ev.detail}</span></div>`;
+      auditEl.appendChild(row);
+    }
+  }
+
+  private async saveAdminSettings(): Promise<void> {
+    const excl = el<HTMLInputElement>('nat-adm-st-excl')
+      .value.split(/[\s,]+/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    await webReq('PUT', 'web/admin/settings', {
+      site_name: el<HTMLInputElement>('nat-adm-site').value.trim(),
+      public_url: el<HTMLInputElement>('nat-adm-url').value.trim(),
+      registration_mode: el<HTMLSelectElement>('nat-adm-reg-mode').value,
+      registration_key: el<HTMLInputElement>('nat-adm-reg-key').value.trim(),
+      max_file_size_mb: Number(el<HTMLInputElement>('nat-adm-max-mb').value) || 100,
+      slug_length: Number(el<HTMLInputElement>('nat-adm-slug-len').value) || 6,
+      retention_days: Number(el<HTMLInputElement>('nat-adm-retention').value) || 30,
+      allowed_extensions: Array.from(this.allowedExts),
+      stalwart_api_url: el<HTMLInputElement>('nat-adm-st-url').value.trim(),
+      stalwart_api_token: el<HTMLInputElement>('nat-adm-st-token').value.trim(),
+      stalwart_webmail_url: el<HTMLInputElement>('nat-adm-st-webmail').value.trim(),
+      stalwart_excluded_domains: excl,
+    });
+    this.toast('Server settings saved live!', 'success');
+    await this.detectCapabilities();
+    await this.loadAdmin();
   }
 
   public async loadAdmin(): Promise<void> {
@@ -703,65 +971,20 @@ export class ServerPanelController {
       el<HTMLInputElement>('nat-adm-max-mb').value = String(c.max_file_size_mb);
       el<HTMLInputElement>('nat-adm-slug-len').value = String(c.slug_length);
       el<HTMLInputElement>('nat-adm-retention').value = String(c.retention_days);
-      el<HTMLTextAreaElement>('nat-adm-exts').value = c.allowed_extensions.join(', ');
+      this.allowedExts = new Set((c.allowed_extensions || []).map((x) => x.toLowerCase()));
+      this.renderExtensionCards();
       el<HTMLInputElement>('nat-adm-st-url').value = c.stalwart_api_url || '';
       el<HTMLInputElement>('nat-adm-st-token').value = c.stalwart_api_token || '';
       el<HTMLInputElement>('nat-adm-st-webmail').value = c.stalwart_webmail_url || '';
       el<HTMLInputElement>('nat-adm-st-excl').value = (c.stalwart_excluded_domains || []).join(', ');
 
-      const usersEl = el('nat-admin-users');
-      usersEl.innerHTML = '';
-      for (const u of data.users) {
-        const row = document.createElement('div');
-        row.className = 'history-row';
-        const meta = document.createElement('div');
-        meta.className = 'history-meta';
-        meta.innerHTML = `<span class="history-name"></span><span class="history-sub">${u.role} · ${u.file_count} files · ${fmtBytes(u.total_bytes)}${u.is_banned ? ' · BANNED' : ''}</span>`;
-        meta.firstElementChild!.textContent = u.email;
-        const actions = document.createElement('div');
-        actions.className = 'history-actions';
-
-        const roleBtn = document.createElement('button');
-        roleBtn.className = 'btn btn-ghost btn-sm';
-        roleBtn.type = 'button';
-        roleBtn.textContent = u.role === 'admin' ? 'Make User' : 'Make Admin';
-        roleBtn.onclick = async () => {
-          await webReq('PATCH', `web/admin/users/${u.id}`, {
-            role: u.role === 'admin' ? 'user' : 'admin',
-          });
-          this.toast('Updated role.', 'success');
-          await this.loadAdmin();
-        };
-
-        const banBtn = document.createElement('button');
-        banBtn.className = 'btn btn-danger btn-sm';
-        banBtn.type = 'button';
-        banBtn.textContent = u.is_banned ? 'Unban' : 'Ban';
-        banBtn.onclick = async () => {
-          try {
-            await webReq('PATCH', `web/admin/users/${u.id}`, { is_banned: !u.is_banned });
-            this.toast('Updated user status.', 'info');
-            await this.loadAdmin();
-          } catch (err) {
-            this.toast(String(err), 'error');
-          }
-        };
-        actions.append(roleBtn, banBtn);
-        row.append(meta, actions);
-        usersEl.appendChild(row);
-      }
-
-      const auditEl = el('nat-admin-audit');
-      auditEl.innerHTML = '';
-      for (const ev of data.audit_events || []) {
-        const row = document.createElement('div');
-        row.className = 'history-row';
-        row.innerHTML = `<div class="history-meta"><span class="history-name">${ev.action}</span><span class="history-sub">${ev.created_at} · ${ev.actor_email || '—'} · ${ev.detail}</span></div>`;
-        auditEl.appendChild(row);
-      }
+      this.adminUsers = data.users || [];
+      this.renderAdminUsers();
+      this.adminAudit = data.audit_events || [];
+      this.renderAdminAudit();
 
       const mailDir = await webReq<AdminMailDirectory>('GET', 'web/admin/mail');
-      el('nat-admin-mail-panel').classList.toggle('hidden', !mailDir.enabled);
+      el('nat-subtab-mail').classList.toggle('hidden', !mailDir.enabled);
       if (mailDir.enabled) {
         const trackedMap = new Map(mailDir.tracked.map((t) => [t.stalwart_account_id, t.owner_email || '']));
         const mailEl = el('nat-admin-mail');
@@ -874,12 +1097,17 @@ export class ServerPanelController {
 
     el('btn-nat-md-new').onclick = () => {
       this.editingMdId = null;
-      el('nat-md-heading').textContent = 'Create Markdown Document';
+      el('nat-md-heading').textContent = 'New Markdown Document';
       const nameInput = el<HTMLInputElement>('nat-md-filename');
       nameInput.disabled = false;
       nameInput.value = '';
       el<HTMLTextAreaElement>('nat-md-source').value = '';
-      el('btn-nat-md-save').textContent = 'Publish Markdown';
+      el('btn-nat-md-save').textContent = 'Publish';
+      el('nat-md-modal').classList.remove('hidden');
+    };
+    el('btn-nat-md-close').onclick = () => el('nat-md-modal').classList.add('hidden');
+    el('nat-md-modal').onclick = (ev) => {
+      if (ev.target === el('nat-md-modal')) el('nat-md-modal').classList.add('hidden');
     };
 
     el('btn-nat-md-save').onclick = async () => {
@@ -892,12 +1120,18 @@ export class ServerPanelController {
           const filename = el<HTMLInputElement>('nat-md-filename').value.trim() || 'untitled.md';
           const res = await webReq<{ url: string }>('POST', 'web/markdown', { filename, content });
           this.toast(`Published: ${res.url}`, 'success');
-          el('btn-nat-md-new').click();
         }
-        await this.loadFiles();
+        el('nat-md-modal').classList.add('hidden');
+        await this.loadMarkdownLibrary();
       } catch (err) {
         this.toast(String(err), 'error');
       }
+    };
+
+    el('btn-nat-ws-new').onclick = () => el('nat-ws-modal').classList.remove('hidden');
+    el('btn-nat-ws-close').onclick = () => el('nat-ws-modal').classList.add('hidden');
+    el('nat-ws-modal').onclick = (ev) => {
+      if (ev.target === el('nat-ws-modal')) el('nat-ws-modal').classList.add('hidden');
     };
 
     el<HTMLFormElement>('nat-website-form').onsubmit = async (ev) => {
@@ -917,10 +1151,17 @@ export class ServerPanelController {
         el<HTMLInputElement>('nat-ws-slug').value = '';
         el<HTMLInputElement>('nat-ws-title').value = '';
         input.value = '';
+        el('nat-ws-modal').classList.add('hidden');
         await this.loadWebsites();
       } catch (err) {
         this.toast(String(err), 'error');
       }
+    };
+
+    el('btn-nat-mail-new').onclick = () => el('nat-mail-modal').classList.remove('hidden');
+    el('btn-nat-mail-close').onclick = () => el('nat-mail-modal').classList.add('hidden');
+    el('nat-mail-modal').onclick = (ev) => {
+      if (ev.target === el('nat-mail-modal')) el('nat-mail-modal').classList.add('hidden');
     };
 
     el<HTMLFormElement>('nat-mail-form').onsubmit = async (ev) => {
@@ -936,35 +1177,52 @@ export class ServerPanelController {
         el<HTMLInputElement>('nat-mc-local').value = '';
         el<HTMLInputElement>('nat-mc-display').value = '';
         el<HTMLInputElement>('nat-mc-pass').value = '';
+        el('nat-mail-modal').classList.add('hidden');
         await this.loadMail();
       } catch (err) {
         this.toast(String(err), 'error');
       }
     };
 
-    const presetRow = el('nat-ext-presets');
-    for (const [label, exts] of Object.entries(PRESETS)) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'btn btn-ghost btn-sm';
-      btn.textContent = `+ ${label}`;
+    // Admin sub-tabs
+    document.querySelectorAll<HTMLButtonElement>('#pane-admin .subtab').forEach((btn) => {
       btn.onclick = () => {
-        const box = el<HTMLTextAreaElement>('nat-adm-exts');
-        const cur = new Set(
-          box.value
-            .split(/[\s,]+/)
-            .map((s) => s.trim().toLowerCase())
-            .filter(Boolean),
-        );
-        const all = exts.every((x) => cur.has(x));
-        for (const x of exts) {
-          if (all) cur.delete(x);
-          else cur.add(x);
-        }
-        box.value = Array.from(cur).join(', ');
+        const target = btn.dataset.sub;
+        document.querySelectorAll<HTMLButtonElement>('#pane-admin .subtab').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+        document.querySelectorAll<HTMLElement>('.nat-admin-sub').forEach((p) => {
+          p.classList.toggle('hidden', p.dataset.sub !== target);
+        });
       };
-      presetRow.appendChild(btn);
-    }
+    });
+
+    el('btn-nat-add-ext').onclick = () => {
+      const inp = el<HTMLInputElement>('nat-adm-custom-ext');
+      const parts = inp.value
+        .split(/[\s,]+/)
+        .map((s) => s.replace(/^\.+/, '').trim().toLowerCase())
+        .filter(Boolean);
+      for (const p of parts) this.allowedExts.add(p);
+      inp.value = '';
+      this.renderExtensionCards();
+    };
+    el('btn-nat-save-exts').onclick = async () => {
+      try {
+        await this.saveAdminSettings();
+      } catch (err) {
+        this.toast(String(err), 'error');
+      }
+    };
+    el('nat-adm-user-search').oninput = () => {
+      this.adminUsersPage = 1;
+      this.renderAdminUsers();
+    };
+    el('nat-adm-user-filter').onchange = () => {
+      this.adminUsersPage = 1;
+      this.renderAdminUsers();
+    };
+    el('nat-adm-audit-search').oninput = () => this.renderAdminAudit();
 
     el('btn-nat-adm-check-update').onclick = async () => {
       try {
@@ -996,31 +1254,7 @@ export class ServerPanelController {
     el<HTMLFormElement>('nat-admin-settings-form').onsubmit = async (ev) => {
       ev.preventDefault();
       try {
-        const exts = el<HTMLTextAreaElement>('nat-adm-exts')
-          .value.split(/[\s,]+/)
-          .map((s) => s.trim().toLowerCase())
-          .filter(Boolean);
-        const excl = el<HTMLInputElement>('nat-adm-st-excl')
-          .value.split(/[\s,]+/)
-          .map((s) => s.trim().toLowerCase())
-          .filter(Boolean);
-        await webReq('PUT', 'web/admin/settings', {
-          site_name: el<HTMLInputElement>('nat-adm-site').value.trim(),
-          public_url: el<HTMLInputElement>('nat-adm-url').value.trim(),
-          registration_mode: el<HTMLSelectElement>('nat-adm-reg-mode').value,
-          registration_key: el<HTMLInputElement>('nat-adm-reg-key').value.trim(),
-          max_file_size_mb: Number(el<HTMLInputElement>('nat-adm-max-mb').value) || 100,
-          slug_length: Number(el<HTMLInputElement>('nat-adm-slug-len').value) || 6,
-          retention_days: Number(el<HTMLInputElement>('nat-adm-retention').value) || 30,
-          allowed_extensions: exts,
-          stalwart_api_url: el<HTMLInputElement>('nat-adm-st-url').value.trim(),
-          stalwart_api_token: el<HTMLInputElement>('nat-adm-st-token').value.trim(),
-          stalwart_webmail_url: el<HTMLInputElement>('nat-adm-st-webmail').value.trim(),
-          stalwart_excluded_domains: excl,
-        });
-        this.toast('Server settings saved live!', 'success');
-        await this.detectCapabilities();
-        await this.loadAdmin();
+        await this.saveAdminSettings();
       } catch (err) {
         this.toast(String(err), 'error');
       }
