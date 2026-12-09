@@ -4849,6 +4849,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "seven_db_core",
  "tempfile",
  "tokio",
  "tower",

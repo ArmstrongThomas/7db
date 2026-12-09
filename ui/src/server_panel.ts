@@ -700,6 +700,33 @@ export class ServerPanelController {
       presetRow.appendChild(btn);
     }
 
+    el('btn-nat-adm-check-update').onclick = async () => {
+      try {
+        const res = await webReq<{
+          current_version: string;
+          latest_version: string | null;
+          update_available: boolean;
+          release_url: string | null;
+        }>('GET', 'web/admin/check-update');
+        if (res.update_available) {
+          this.toast(
+            `Server update v${res.latest_version} available (current v${res.current_version}).`,
+            'success',
+          );
+          if (res.release_url) void openUrl(res.release_url);
+        } else if (res.latest_version) {
+          this.toast(`Server is up to date (v${res.current_version}).`, 'info');
+        } else {
+          this.toast(
+            `Server v${res.current_version} (no GitHub releases published yet).`,
+            'info',
+          );
+        }
+      } catch (err) {
+        this.toast(`Server update check failed: ${String(err)}`, 'error');
+      }
+    };
+
     el<HTMLFormElement>('nat-admin-settings-form').onsubmit = async (ev) => {
       ev.preventDefault();
       try {

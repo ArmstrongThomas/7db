@@ -300,7 +300,10 @@ code { background: var(--bg); padding: 2px 6px; border-radius: 5px; font-size: 1
           <label><span>Excluded Domains (comma-separated)</span><input id="adm-st-excl" type="text" placeholder="mail.example.com" /></label>
         </div>
 
-        <div><button class="btn primary" type="submit">Save Server Settings</button></div>
+        <div class="row">
+          <button class="btn primary" type="submit">Save Server Settings</button>
+          <button id="btn-adm-check-update" class="btn" type="button">Check Server Updates</button>
+        </div>
       </form>
 
       <div class="panel">
@@ -868,6 +871,19 @@ for (const [label, exts] of Object.entries(PRESETS)) {
   };
   $('ext-presets').appendChild(btn);
 }
+
+$('btn-adm-check-update').onclick = async () => {
+  try {
+    const res = await api('/web/admin/check-update');
+    if (res.update_available) {
+      toast(`Server update v${res.latest_version} is available! (current: v${res.current_version})`);
+    } else if (res.latest_version) {
+      toast(`Server is up to date (v${res.current_version}).`);
+    } else {
+      toast(`Server v${res.current_version} (no GitHub releases published yet).`);
+    }
+  } catch (e) { toast('Update check failed: ' + e.message, 'error'); }
+};
 
 $('admin-settings-form').onsubmit = async (e) => {
   e.preventDefault();

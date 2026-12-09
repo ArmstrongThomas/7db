@@ -611,6 +611,23 @@ pub struct AdminOverviewResponse {
     pub audit_events: Vec<AuditEvent>,
 }
 
+pub async fn admin_check_update(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    headers: HeaderMap,
+) -> Result<Json<seven_db_core::UpdateCheckResult>, (StatusCode, String)> {
+    let _admin =
+        require_admin(&state, &jar, &headers).map_err(|s| (s, "Admin required".to_string()))?;
+    let res = seven_db_core::check_github_release(
+        seven_db_core::DEFAULT_UPDATE_REPO,
+        env!("CARGO_PKG_VERSION"),
+        None,
+    )
+    .await
+    .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+    Ok(Json(res))
+}
+
 pub async fn admin_overview(
     State(state): State<AppState>,
     jar: CookieJar,

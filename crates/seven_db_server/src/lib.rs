@@ -56,6 +56,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/web/mail/accounts/{id}", patch(api::web_mail_update).delete(api::web_mail_delete))
         // Admin Panel API
         .route("/web/admin/overview", get(api::admin_overview))
+        .route("/web/admin/check-update", get(api::admin_check_update))
         .route("/web/admin/settings", put(api::admin_save_settings))
         .route("/web/admin/users/{id}", patch(api::admin_update_user))
         .route("/web/admin/mail", get(api::admin_mail_directory))
