@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/seven_db_core",
     "crates/seven_db_capture",
+    "crates/seven_db_server",
     "src-tauri",
 ]
 

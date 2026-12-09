@@ -1,0 +1,13 @@
+services:
+  seven_db_server:
+    build: .
+    container_name: 7databin-server
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      SEVENDB_BIND: "0.0.0.0:8080"
+      SEVENDB_DATA_DIR: "/data"
+      SEVENDB_PUBLIC_URL: "http://localhost:8080"
+    volumes:
+      - ./data:/data

@@ -1,0 +1,153 @@
+pub mod api;
+pub mod db;
+pub mod web_ui;
+
+use axum::extract::DefaultBodyLimit;
+use axum::routing::{delete, get, patch, post, put};
+use axum::Router;
+use tower_http::cors::CorsLayer;
+use tower_http::trace::TraceLayer;
+
+use crate::api::AppState;
+
+pub fn build_router(state: AppState) -> Router {
+    Router::new()
+        // Built-in Web UI
+        .route("/", get(web_ui::index_page))
+        .route("/dashboard", get(web_ui::index_page))
+        .route("/dashboard.php", get(web_ui::index_page))
+        .route("/admin", get(web_ui::index_page))
+        // Device / Client API (100% compatible with 7DataBin & puush clients)
+        .route("/api/auth", post(api::api_auth))
+        .route("/api/register", post(api::api_register))
+        .route("/api/up", post(api::api_upload))
+        .route("/api/hist", post(api::api_history))
+        .route("/api/del", post(api::api_delete))
+        // Web Dashboard JSON API
+        .route("/web/me", get(api::web_me))
+        .route("/web/login", post(api::web_login))
+        .route("/web/register", post(api::web_register))
+        .route("/web/logout", post(api::web_logout))
+        .route("/web/reroll-key", post(api::web_reroll_key))
+        .route("/web/files", get(api::web_list_files))
+        .route("/web/upload", post(api::web_upload))
+        .route("/web/files/{id}/delete", post(api::web_delete_file))
+        .route("/web/files/{id}/restore", post(api::web_restore_file))
+        .route("/web/files/{id}", delete(api::web_purge_file))
+        // Admin Panel API
+        .route("/web/admin/overview", get(api::admin_overview))
+        .route("/web/admin/settings", put(api::admin_save_settings))
+        .route("/web/admin/users/{id}", patch(api::admin_update_user))
+        // Public file serving
+        .route("/{slug}", get(api::serve_public_file))
+        // Allow up to 2 GiB request bodies; exact limit is enforced dynamically from ServerSettings
+        .layer(DefaultBodyLimit::max(2 * 1024 * 1024 * 1024))
+        .layer(CorsLayer::permissive())
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::Database;
+    use axum::body::Body;
+    use axum::http::{header, Request, StatusCode};
+    use http_body_util::BodyExt;
+    use tempfile::tempdir;
+    use tower::ServiceExt;
+
+    fn test_app() -> (Router, AppState, tempfile::TempDir) {
+        let dir = tempdir().unwrap();
+        let db = Database::open(&dir.path().join("test.sqlite"), "http://localhost:8080").unwrap();
+        let state = AppState {
+            db,
+            uploads_dir: dir.path().join("uploads"),
+        };
+        let router = build_router(state.clone());
+        (router, state, dir)
+    }
+
+    #[tokio::test]
+    async fn full_device_api_and_admin_policy_flow() {
+        let (app, state, _dir) = test_app();
+
+        // 1. Register first user via /api/register -> becomes admin
+        let reg_req = Request::builder()
+            .method("POST")
+            .uri("/api/register")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from("email=admin@example.com&password=secret123&reg_key="))
+            .unwrap();
+        let reg_resp = app.clone().oneshot(reg_req).await.unwrap();
+        assert_eq!(reg_resp.status(), StatusCode::OK);
+        let reg_body = String::from_utf8(
+            reg_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(reg_body.starts_with("1,"));
+        let api_key = reg_body.split(',').nth(1).unwrap().to_string();
+
+        // Verify first user is admin
+        let admin = state.db.authenticate_api_key(&api_key).unwrap();
+        assert_eq!(admin.role, "admin");
+
+        // 2. Auth via /api/auth
+        let auth_req = Request::builder()
+            .method("POST")
+            .uri("/api/auth")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from("e=admin@example.com&p=secret123"))
+            .unwrap();
+        let auth_resp = app.clone().oneshot(auth_req).await.unwrap();
+        let auth_body = String::from_utf8(
+            auth_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert_eq!(auth_body, format!("1,{api_key},LIFETIME,0"));
+
+        // 3. Upload a .png via /api/up
+        let boundary = "----7DBTestBoundary";
+        let mp_body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"k\"\r\n\r\n{api_key}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"f\"; filename=\"shot.png\"\r\nContent-Type: image/png\r\n\r\nPNGDATA\r\n--{boundary}--\r\n"
+        );
+        let up_req = Request::builder()
+            .method("POST")
+            .uri("/api/up")
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(mp_body))
+            .unwrap();
+        let up_resp = app.clone().oneshot(up_req).await.unwrap();
+        let up_body = String::from_utf8(
+            up_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(up_body.starts_with("0,http://localhost:8080/"));
+        assert!(up_body.ends_with(".png,-1,-1"));
+
+        // 4. Admin updates allowed_extensions to block .txt -> verify .txt upload is rejected
+        let mut settings = state.db.get_settings();
+        settings.allowed_extensions = vec!["png".to_string()];
+        state.db.save_settings(&settings).unwrap();
+
+        let blocked = state.validate_and_store_upload(&admin, "notes.txt", b"hello");
+        assert!(matches!(blocked, Err((StatusCode::UNSUPPORTED_MEDIA_TYPE, _))));
+
+        // 5. History via /api/hist
+        let hist_req = Request::builder()
+            .method("POST")
+            .uri("/api/hist")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!("k={api_key}")))
+            .unwrap();
+        let hist_resp = app.clone().oneshot(hist_req).await.unwrap();
+        let hist_body = String::from_utf8(
+            hist_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(hist_body.contains("shot.png"));
+    }
+}
