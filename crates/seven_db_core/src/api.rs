@@ -261,6 +261,35 @@ impl ApiClient {
         }
         serde_json::from_str(&text).map_err(CoreError::Json)
     }
+
+    pub async fn web_download_bytes(
+        &self,
+        api_key: &str,
+        path: &str,
+    ) -> Result<Vec<u8>, CoreError> {
+        let rel = path.trim_start_matches('/');
+        let url = self
+            .base_url
+            .join(rel)
+            .map_err(|e| CoreError::InvalidServerUrl(e.to_string()))?;
+        let resp = self
+            .http
+            .get(url)
+            .bearer_auth(api_key.trim())
+            .send()
+            .await?;
+        let status = resp.status();
+        if !status.is_success() {
+            let text = resp.text().await.unwrap_or_default();
+            return Err(CoreError::UploadFailed(if text.trim().is_empty() {
+                format!("HTTP {}", status.as_u16())
+            } else {
+                text.trim().to_string()
+            }));
+        }
+        let bytes = resp.bytes().await?;
+        Ok(bytes.to_vec())
+    }
 }
 
 pub fn normalize_base_url(raw: &str) -> Result<Url, CoreError> {

@@ -423,6 +423,7 @@ export class ServerPanelController {
       await navigator.clipboard.writeText(f.url);
       this.toast('Link copied.', 'success');
     };
+    el('nat-preview-dl').onclick = () => void openUrl(f.download_url || `${f.url}?download=1`);
     el('nat-preview-open').onclick = () => void openUrl(f.url);
 
     const editBtn = el('nat-preview-edit');
@@ -705,6 +706,33 @@ export class ServerPanelController {
         openBtn.textContent = 'Open';
         openBtn.onclick = () => void openUrl(s.url);
 
+        const dlBtn = document.createElement('button');
+        dlBtn.className = 'btn btn-ghost btn-sm';
+        dlBtn.type = 'button';
+        dlBtn.textContent = 'Download ZIP';
+        dlBtn.onclick = async () => {
+          dlBtn.disabled = true;
+          dlBtn.textContent = 'Zipping…';
+          try {
+            const bytes = await invoke<number[]>('server_download_website', { slug: s.slug });
+            const blob = new Blob([new Uint8Array(bytes)], { type: 'application/zip' });
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = `${s.slug}.zip`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+            this.toast(`Downloaded ${s.slug}.zip`, 'success');
+          } catch (err) {
+            this.toast(String(err), 'error');
+          } finally {
+            dlBtn.disabled = false;
+            dlBtn.textContent = 'Download ZIP';
+          }
+        };
+
         const copyBtn = document.createElement('button');
         copyBtn.className = 'btn btn-ghost btn-sm';
         copyBtn.type = 'button';
@@ -743,7 +771,7 @@ export class ServerPanelController {
           await this.loadWebsites();
         };
 
-        actions.append(openBtn, copyBtn, renBtn, delBtn);
+        actions.append(openBtn, dlBtn, copyBtn, renBtn, delBtn);
         body.append(title, sub, actions);
         card.append(thumb, body);
         list.appendChild(card);

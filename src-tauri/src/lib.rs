@@ -305,6 +305,25 @@ async fn server_publish_website(
 }
 
 #[tauri::command]
+async fn server_download_website(
+    state: State<'_, AppState>,
+    slug: String,
+) -> Result<Vec<u8>, String> {
+    let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let api_key = cfg
+        .api_key
+        .as_deref()
+        .filter(|k| !k.trim().is_empty())
+        .ok_or_else(|| "Not signed in".to_string())?;
+    let client = ApiClient::with_proxy(&cfg.server_url, cfg.proxy_url.as_deref())
+        .map_err(|e| e.to_string())?;
+    client
+        .web_download_bytes(api_key, &format!("web/websites/{slug}/download"))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn delete_upload(
     state: State<'_, AppState>,
     file_id: u64,
@@ -955,6 +974,7 @@ pub fn run() {
         delete_upload,
         server_web_request,
         server_publish_website,
+        server_download_website,
         upload_file_bytes,
         cancel_active_upload,
         list_monitors_cmd,
@@ -988,6 +1008,7 @@ pub fn run() {
         delete_upload,
         server_web_request,
         server_publish_website,
+        server_download_website,
         upload_file_bytes,
     ]);
 
