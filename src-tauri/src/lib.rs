@@ -42,6 +42,7 @@ use tauri_plugin_opener::OpenerExt;
 
 pub struct AppState {
     pub config: Mutex<ClientConfig>,
+    pub config_path: Mutex<Option<PathBuf>>,
     pub api_client: Mutex<Option<(String, Option<String>, ApiClient)>>,
     #[cfg(desktop)]
     pub region_overlays: Mutex<RegionOverlayState>,
@@ -52,6 +53,18 @@ pub struct AppState {
 }
 
 impl AppState {
+    pub fn persist_config(&self, cfg: &ClientConfig) -> Result<(), String> {
+        let mut to_write = cfg.clone();
+        if !to_write.remember_me {
+            to_write.api_key = None;
+        }
+        let path_opt = self.config_path.lock().map_err(|e| e.to_string())?.clone();
+        if let Some(path) = path_opt {
+            to_write.save_to_path(&path).map_err(|e| e.to_string())
+        } else {
+            to_write.save_default().map_err(|e| e.to_string())
+        }
+    }
     /// Returns a pooled/cached `ApiClient` keyed by `(server_url, proxy_url)`,
     /// reusing HTTP/2 + TLS sessions across commands instead of re-initializing per request.
     pub fn get_api_client(&self, cfg: &ClientConfig) -> Result<ApiClient, String> {
@@ -111,7 +124,7 @@ fn save_config(
     state: State<'_, AppState>,
     config: ClientConfig,
 ) -> Result<ClientConfig, String> {
-    config.save_default().map_err(|e| e.to_string())?;
+    state.persist_config(&config)?;
     {
         let mut guard = state.config.lock().map_err(|e| e.to_string())?;
         *guard = config.clone();
@@ -133,7 +146,7 @@ fn toggle_uploads_disabled(
 ) -> Result<ClientConfig, String> {
     let mut cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
     cfg.uploads_disabled = !cfg.uploads_disabled;
-    cfg.save_default().map_err(|e| e.to_string())?;
+    state.persist_config(&cfg)?;
     *state.config.lock().map_err(|e| e.to_string())? = cfg.clone();
 
     #[cfg(desktop)]
@@ -306,6 +319,7 @@ async fn sign_in(
     server_url: String,
     email: String,
     password: String,
+    remember_me: Option<bool>,
 ) -> Result<ClientConfig, String> {
     let proxy = state
         .config
@@ -323,7 +337,8 @@ async fn sign_in(
     cfg.server_url = server_url.trim().to_string();
     cfg.email = Some(email.trim().to_string());
     cfg.api_key = Some(auth.api_key);
-    cfg.save_default().map_err(|e| e.to_string())?;
+    cfg.remember_me = remember_me.unwrap_or(true);
+    state.persist_config(&cfg)?;
 
     *state.config.lock().map_err(|e| e.to_string())? = cfg.clone();
     Ok(cfg)
@@ -336,6 +351,7 @@ async fn register_account(
     email: String,
     password: String,
     reg_key: String,
+    remember_me: Option<bool>,
 ) -> Result<ClientConfig, String> {
     let proxy = state
         .config
@@ -353,7 +369,8 @@ async fn register_account(
     cfg.server_url = server_url.trim().to_string();
     cfg.email = Some(email.trim().to_string());
     cfg.api_key = Some(auth.api_key);
-    cfg.save_default().map_err(|e| e.to_string())?;
+    cfg.remember_me = remember_me.unwrap_or(true);
+    state.persist_config(&cfg)?;
 
     *state.config.lock().map_err(|e| e.to_string())? = cfg.clone();
     Ok(cfg)
@@ -363,7 +380,7 @@ async fn register_account(
 fn sign_out(state: State<'_, AppState>) -> Result<ClientConfig, String> {
     let mut cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
     cfg.api_key = None;
-    cfg.save_default().map_err(|e| e.to_string())?;
+    state.persist_config(&cfg)?;
     *state.config.lock().map_err(|e| e.to_string())? = cfg.clone();
     Ok(cfg)
 }
@@ -1040,6 +1057,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState {
             config: Mutex::new(initial_config.clone()),
+            config_path: Mutex::new(ClientConfig::default_config_path()),
             api_client: Mutex::new(None),
             #[cfg(desktop)]
             region_overlays: Mutex::new(RegionOverlayState::default()),
@@ -1080,6 +1098,26 @@ pub fn run() {
     }
 
     let builder = builder.setup(move |app| {
+        // Resolve a guaranteed-writable config path (critical on Android where ProjectDirs is None)
+        if let Ok(app_cfg_dir) = app.path().app_config_dir() {
+            let state = app.state::<AppState>();
+            let needs_app_dir = state
+                .config_path
+                .lock()
+                .map(|g| g.is_none())
+                .unwrap_or(true);
+            if needs_app_dir {
+                let p = app_cfg_dir.join("config.json");
+                if let Ok(loaded) = ClientConfig::load_from_path(&p) {
+                    if let Ok(mut cg) = state.config.lock() {
+                        *cg = loaded;
+                    }
+                }
+                if let Ok(mut pg) = state.config_path.lock() {
+                    *pg = Some(p);
+                }
+            }
+        }
         #[cfg(desktop)]
         {
             let handle = app.handle().clone();

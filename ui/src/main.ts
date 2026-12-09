@@ -28,6 +28,8 @@ interface ClientConfig {
   uploads_disabled: boolean;
   launch_on_startup: boolean;
   check_updates_on_startup: boolean;
+  remember_me: boolean;
+  require_biometrics: boolean;
   proxy_url: string | null;
   hotkeys: HotkeyConfig;
 }
@@ -82,11 +84,23 @@ const el = <T extends HTMLElement>(id: string): T => {
   return node as T;
 };
 
+interface AndroidBiometricBridge {
+  isAvailable(): boolean;
+  authenticate(): void;
+}
+
+declare global {
+  interface Window {
+    AndroidBiometric?: AndroidBiometricBridge;
+  }
+}
+
 let currentConfig: ClientConfig | null = null;
 let authMode: 'signin' | 'register' = 'signin';
 let lastUploadedUrl = '';
 let pendingUpdateUrl = '';
 let serverPanel: ServerPanelController;
+let biometricUnlocked = false;
 
 const toastEl = el<HTMLDivElement>('toast');
 let toastTimer: number | undefined;
@@ -200,8 +214,20 @@ function renderAuthState(cfg: ClientConfig): void {
   el<HTMLInputElement>('set-fullscreen-all').checked = cfg.fullscreen_all_monitors;
   el<HTMLInputElement>('set-startup').checked = cfg.launch_on_startup;
   el<HTMLInputElement>('set-check-updates').checked = cfg.check_updates_on_startup;
+  el<HTMLInputElement>('set-remember-me').checked = cfg.remember_me ?? true;
+  el<HTMLInputElement>('set-biometrics').checked = Boolean(cfg.require_biometrics);
+  el<HTMLInputElement>('auth-remember').checked = cfg.remember_me ?? true;
   el<HTMLInputElement>('set-save-local').checked = cfg.save_local_copy;
   el<HTMLInputElement>('set-save-dir').value = cfg.save_local_dir || '';
+
+  const hasBio = Boolean(window.AndroidBiometric && window.AndroidBiometric.isAvailable());
+  el('set-biometrics-row').classList.toggle('hidden', !hasBio);
+  if (signedIn && cfg.require_biometrics && hasBio && !biometricUnlocked) {
+    el('biometric-lock').classList.remove('hidden');
+    window.AndroidBiometric?.authenticate();
+  } else {
+    el('biometric-lock').classList.add('hidden');
+  }
 
   if (signedIn) {
     void refreshTargets();
@@ -361,13 +387,15 @@ function wireEvents(): void {
     const email = el<HTMLInputElement>('auth-email').value.trim();
     const password = el<HTMLInputElement>('auth-password').value;
     const regKey = el<HTMLInputElement>('auth-regkey').value.trim();
+    const rememberMe = el<HTMLInputElement>('auth-remember').checked;
 
     authSubmit.disabled = true;
     try {
       const cfg =
         authMode === 'signin'
-          ? await invoke<ClientConfig>('sign_in', { serverUrl, email, password })
-          : await invoke<ClientConfig>('register_account', { serverUrl, email, password, regKey });
+          ? await invoke<ClientConfig>('sign_in', { serverUrl, email, password, rememberMe })
+          : await invoke<ClientConfig>('register_account', { serverUrl, email, password, regKey, rememberMe });
+      biometricUnlocked = true;
       el<HTMLInputElement>('auth-password').value = '';
       renderAuthState(cfg);
       showToast(authMode === 'signin' ? 'Signed in.' : 'Account created and signed in.', 'success');
@@ -379,9 +407,21 @@ function wireEvents(): void {
   };
 
   el('btn-signout').onclick = async () => {
+    biometricUnlocked = false;
     const cfg = await invoke<ClientConfig>('sign_out');
     renderAuthState(cfg);
     showToast('Signed out.', 'info');
+  };
+
+  el('btn-biometric-unlock').onclick = () => {
+    el('biometric-lock-status').textContent = 'Waiting for biometric confirmation…';
+    window.AndroidBiometric?.authenticate();
+  };
+  el('btn-biometric-signout').onclick = async () => {
+    biometricUnlocked = false;
+    el('biometric-lock').classList.add('hidden');
+    const cfg = await invoke<ClientConfig>('sign_out');
+    renderAuthState(cfg);
   };
 
   el('btn-account').onclick = () => {
@@ -603,6 +643,8 @@ function wireEvents(): void {
       fullscreen_all_monitors: el<HTMLInputElement>('set-fullscreen-all').checked,
       launch_on_startup: el<HTMLInputElement>('set-startup').checked,
       check_updates_on_startup: el<HTMLInputElement>('set-check-updates').checked,
+      remember_me: el<HTMLInputElement>('set-remember-me').checked,
+      require_biometrics: el<HTMLInputElement>('set-biometrics').checked,
       hotkeys: {
         region: el<HTMLInputElement>('set-hk-region').value.trim(),
         fullscreen: el<HTMLInputElement>('set-hk-fullscreen').value.trim(),
@@ -650,6 +692,17 @@ async function init(): Promise<void> {
   });
   await listen<UpdateCheckResult>('update-available', (event) => {
     showUpdateBanner(event.payload);
+  });
+
+  // Android BiometricPrompt result bridge
+  window.addEventListener('android-biometric', (ev) => {
+    const detail = (ev as CustomEvent<{ ok: boolean; error?: string }>).detail;
+    if (detail?.ok) {
+      biometricUnlocked = true;
+      el('biometric-lock').classList.add('hidden');
+    } else if (detail?.error) {
+      el('biometric-lock-status').textContent = detail.error;
+    }
   });
 
   // Android ACTION_SEND share-sheet bridge

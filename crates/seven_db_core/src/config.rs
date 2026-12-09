@@ -94,6 +94,8 @@ pub struct ClientConfig {
     pub uploads_disabled: bool,
     pub launch_on_startup: bool,
     pub check_updates_on_startup: bool,
+    pub remember_me: bool,
+    pub require_biometrics: bool,
     pub proxy_url: Option<String>,
     pub hotkeys: HotkeyConfig,
 }
@@ -116,6 +118,8 @@ impl Default for ClientConfig {
             uploads_disabled: false,
             launch_on_startup: false,
             check_updates_on_startup: true,
+            remember_me: true,
+            require_biometrics: false,
             proxy_url: None,
             hotkeys: HotkeyConfig::default(),
         }

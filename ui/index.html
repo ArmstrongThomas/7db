@@ -77,6 +77,10 @@
             <span>Registration Key</span>
             <input id="auth-regkey" type="password" placeholder="Server access code" />
           </label>
+          <label class="checkbox-row">
+            <input id="auth-remember" type="checkbox" checked />
+            <span>Remember me on this device</span>
+          </label>
           <button id="auth-submit" class="btn btn-primary" type="submit">Sign In</button>
         </form>
       </main>
@@ -457,6 +461,14 @@
               <span>Check GitHub for updates on startup</span>
             </label>
             <label class="checkbox-row">
+              <input id="set-remember-me" type="checkbox" />
+              <span>Remember my session across restarts</span>
+            </label>
+            <label id="set-biometrics-row" class="checkbox-row hidden">
+              <input id="set-biometrics" type="checkbox" />
+              <span>Require Biometrics (Fingerprint / Face) to unlock app</span>
+            </label>
+            <label class="checkbox-row">
               <input id="set-context-menu" type="checkbox" />
               <span>Add "Upload to 7DataBin" to OS right-click file menu</span>
             </label>
@@ -480,6 +492,20 @@
           </form>
         </section>
       </main>
+    </div>
+
+    <div id="biometric-lock" class="modal-backdrop hidden" style="z-index:500;">
+      <div class="modal-card compact" style="text-align:center;">
+        <div class="modal-body padded" style="align-items:center;padding:28px 20px;gap:14px;">
+          <span class="brand-badge" style="width:52px;height:52px;font-size:18px;">7DB</span>
+          <h2 style="margin:0;">7DataBin Locked</h2>
+          <p id="biometric-lock-status" class="muted">Use your fingerprint, face, or device PIN to unlock.</p>
+          <div class="row-actions" style="justify-content:center;">
+            <button id="btn-biometric-unlock" class="btn btn-primary" type="button">Unlock</button>
+            <button id="btn-biometric-signout" class="btn btn-ghost" type="button">Sign Out</button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div id="nat-preview-modal" class="modal-backdrop hidden">

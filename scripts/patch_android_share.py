@@ -5,6 +5,7 @@ import re
 import sys
 
 MANIFEST = Path("src-tauri/gen/android/app/src/main/AndroidManifest.xml")
+GRADLE = Path("src-tauri/gen/android/app/build.gradle.kts")
 MAIN_ACTIVITY = Path("src-tauri/gen/android/app/src/main/java/pw/7db/client/MainActivity.kt")
 
 INTENT_FILTER = """            <intent-filter>
@@ -22,7 +23,11 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import org.json.JSONObject
@@ -30,6 +35,57 @@ import org.json.JSONObject
 class MainActivity : TauriActivity() {
   private var webViewRef: WebView? = null
   private var pendingShareJs: String? = null
+
+  inner class BiometricBridge {
+    @JavascriptInterface
+    fun isAvailable(): Boolean {
+      val bm = BiometricManager.from(this@MainActivity)
+      val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+        BiometricManager.Authenticators.BIOMETRIC_WEAK or
+        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+      return bm.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    @JavascriptInterface
+    fun authenticate() {
+      runOnUiThread {
+        val executor = ContextCompat.getMainExecutor(this@MainActivity)
+        val callback = object : BiometricPrompt.AuthenticationCallback() {
+          override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+            emitBiometricResult(true, null)
+          }
+
+          override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+            emitBiometricResult(false, errString.toString())
+          }
+
+          override fun onAuthenticationFailed() {
+            // System UI shows retry feedback; wait for final success or error/cancel
+          }
+        }
+        val prompt = BiometricPrompt(this@MainActivity, executor, callback)
+        val info = BiometricPrompt.PromptInfo.Builder()
+          .setTitle("Unlock 7DataBin")
+          .setSubtitle("Authenticate to access your files")
+          .setAllowedAuthenticators(
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+              BiometricManager.Authenticators.BIOMETRIC_WEAK or
+              BiometricManager.Authenticators.DEVICE_CREDENTIAL
+          )
+          .build()
+        prompt.authenticate(info)
+      }
+    }
+  }
+
+  private fun emitBiometricResult(ok: Boolean, error: String?) {
+    val json = JSONObject()
+      .put("ok", ok)
+      .put("error", error ?: "")
+      .toString()
+    val js = "window.dispatchEvent(new CustomEvent('android-biometric', { detail: $json }));"
+    webViewRef?.post { webViewRef?.evaluateJavascript(js, null) }
+  }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -55,6 +111,7 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     webViewRef = webView
+    webView.addJavascriptInterface(BiometricBridge(), "AndroidBiometric")
     pendingShareJs?.let { js ->
       webView.postDelayed({ webView.evaluateJavascript(js, null) }, 600)
       pendingShareJs = null
@@ -136,6 +193,19 @@ def main() -> int:
             return 1
         MANIFEST.write_text(updated, encoding="utf-8")
         print("Patched AndroidManifest.xml with ACTION_SEND intent-filter")
+
+    if GRADLE.is_file():
+        gtext = GRADLE.read_text(encoding="utf-8")
+        if "androidx.biometric:biometric" not in gtext:
+            gtext, gcount = re.subn(
+                r"(dependencies\s*\{)",
+                r'\1\n    implementation("androidx.biometric:biometric:1.1.0")',
+                gtext,
+                count=1,
+            )
+            if gcount > 0:
+                GRADLE.write_text(gtext, encoding="utf-8")
+                print("Patched build.gradle.kts with androidx.biometric:biometric:1.1.0")
 
     # Find MainActivity.kt (package folder may vary slightly with underscores)
     candidates = list(Path("src-tauri/gen/android/app/src/main/java").rglob("MainActivity.kt"))
