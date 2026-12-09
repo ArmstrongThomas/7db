@@ -184,8 +184,8 @@ code { background: var(--bg); padding: 2px 6px; border-radius: 5px; font-size: 1
 .entity-card { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
 .entity-card a { color: var(--accent); text-decoration: none; font-weight: 700; word-break: break-all; }
 .site-card { padding: 0; gap: 0; }
-.site-thumb { position: relative; aspect-ratio: 16 / 10; background: #100e0c; overflow: hidden; border-bottom: 1px solid var(--border); cursor: pointer; }
-.site-thumb iframe { position: absolute; top: 0; left: 0; width: 1280px; height: 800px; border: 0; transform: scale(0.25); transform-origin: top left; pointer-events: none; background: #fff; }
+.site-thumb { position: relative; aspect-ratio: 16 / 10; background: #100e0c; overflow: hidden; border-bottom: 1px solid var(--border); cursor: pointer; container-type: inline-size; }
+.site-thumb iframe { position: absolute; top: 0; left: 0; width: 1280px; height: 800px; border: 0; transform: scale(0.28); transform: scale(calc(100cqi / 1280px)); transform-origin: top left; pointer-events: none; background: #fff; }
 .site-thumb-badge { position: absolute; bottom: 6px; right: 6px; padding: 2px 7px; border-radius: 5px; background: rgba(16, 14, 12, 0.84); border: 1px solid rgba(255, 255, 255, 0.14); color: #f4ede1; font-size: 10.5px; font-weight: 700; }
 .site-thumb-refresh { position: absolute; top: 6px; right: 6px; padding: 2px 7px; border-radius: 5px; background: rgba(16, 14, 12, 0.82); border: 1px solid rgba(255, 255, 255, 0.18); color: #f4ede1; font-size: 11px; font-weight: 700; cursor: pointer; z-index: 2; }
 .site-thumb-refresh:hover { border-color: var(--accent); color: var(--accent); }

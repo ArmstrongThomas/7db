@@ -225,9 +225,18 @@ async function refreshTargets(): Promise<void> {
       winSelect.appendChild(opt);
     }
   } catch {
-    // Non-desktop (Android) environments: hide desktop-only capture cards and monitor/window pickers.
+    // Non-desktop (Android) environments: hide desktop-only capture/hotkey UI and adapt labels.
     document.querySelector('.capture-grid')?.classList.add('hidden');
     document.querySelector('.target-bar')?.classList.add('hidden');
+    el('btn-toggle-pause').classList.add('hidden');
+    el('kbd-upload-file').classList.add('hidden');
+    const captureTab = document.querySelector<HTMLButtonElement>('.nav-tab[data-pane="capture"]');
+    if (captureTab) captureTab.textContent = 'Upload';
+    const dzP = document.querySelector('#dropzone p');
+    if (dzP) {
+      dzP.innerHTML = '<strong>Tap to choose a file</strong> to upload to your server';
+    }
+    el('dropzone').onclick = () => el('file-input').click();
   }
 }
 

@@ -16,11 +16,15 @@ INTENT_FILTER = """            <intent-filter>
 KOTLIN_ACTIVITY = """package pw.7db.client
 
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Base64
+import android.view.View
 import android.webkit.WebView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
@@ -29,6 +33,16 @@ class MainActivity : TauriActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    // Ensure status bar, camera cutout, and bottom gesture bar never overlap the WebView
+    window.decorView.setBackgroundColor(Color.parseColor("#181613"))
+    val content = findViewById<View>(android.R.id.content)
+    ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
+      val bars = insets.getInsets(
+        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+      )
+      v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+      insets
+    }
     handleShareIntent(intent)
   }
 
