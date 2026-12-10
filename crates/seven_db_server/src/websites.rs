@@ -268,6 +268,15 @@ pub struct WebsiteRequestContext {
     pub body: Vec<u8>,
 }
 
+fn strip_win_verbatim(p: &Path) -> String {
+    let s = p.to_string_lossy().to_string();
+    #[cfg(windows)]
+    if let Some(stripped) = s.strip_prefix(r"\\?\") {
+        return stripped.to_string();
+    }
+    s
+}
+
 fn execute_php_cgi(
     script_path: &Path,
     site_dir: &Path,
@@ -289,8 +298,8 @@ fn execute_php_cgi(
     if !canonical_script.starts_with(&canonical_site) {
         return (StatusCode::FORBIDDEN, "Script outside website root").into_response();
     }
-    let script_str = canonical_script.to_string_lossy().to_string();
-    let site_str = canonical_site.to_string_lossy().to_string();
+    let script_str = strip_win_verbatim(&canonical_script);
+    let site_str = strip_win_verbatim(&canonical_site);
     let query = ctx.uri.query().unwrap_or("");
     let content_type = ctx
         .headers
@@ -316,12 +325,14 @@ fn execute_php_cgi(
     let mut cmd = Command::new(bin);
     // Sandbox PHP to this website's directory and disable shell execution functions
     cmd.arg("-d")
+        .arg("cgi.force_redirect=0")
+        .arg("-d")
         .arg(format!("open_basedir={site_str}"))
         .arg("-d")
         .arg("max_execution_time=15")
         .arg("-d")
         .arg("disable_functions=exec,passthru,shell_exec,system,proc_open,popen,pcntl_exec")
-        .current_dir(&canonical_site)
+        .current_dir(&site_str)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -345,7 +356,7 @@ fn execute_php_cgi(
         .map(|s| s.eq_ignore_ascii_case("php"))
         .unwrap_or(false);
     if is_cli_php {
-        cmd.arg(&canonical_script);
+        cmd.arg(&script_str);
     }
 
     let mut child = match cmd.spawn() {
