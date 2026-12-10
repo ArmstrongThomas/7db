@@ -67,6 +67,8 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - uses: Swatinem/rust-cache@v2
+
       - name: Install UI dependencies
         run: npm --prefix ui ci
 
@@ -101,6 +103,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
 
       - name: Build seven_db_server (release)
         run: cargo build --release -p seven_db_server
@@ -145,6 +148,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-aarch64
 
       - name: Build & sign release Android APK (aarch64)
         run: |
