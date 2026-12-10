@@ -300,6 +300,32 @@ fn execute_php_cgi(
     }
     let script_str = strip_win_verbatim(&canonical_script);
     let site_str = strip_win_verbatim(&canonical_site);
+    // Standard CGI SCRIPT_NAME must include the resolved script filename (e.g. "/xboxgames/index.php")
+    // so PHP's dirname($_SERVER['SCRIPT_NAME']) returns "/xboxgames", matching Apache/Nginx.
+    let req_path = ctx.uri.path();
+    let mount_prefix = req_path
+        .trim_start_matches('/')
+        .split('/')
+        .next()
+        .unwrap_or("");
+    let rel_script = canonical_script
+        .strip_prefix(&canonical_site)
+        .ok()
+        .map(|p| {
+            p.components()
+                .filter_map(|c| match c {
+                    Component::Normal(s) => s.to_str(),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .unwrap_or_default();
+    let script_name = if !mount_prefix.is_empty() && !rel_script.is_empty() {
+        format!("/{mount_prefix}/{rel_script}")
+    } else {
+        req_path.to_string()
+    };
     let query = ctx.uri.query().unwrap_or("");
     let content_type = ctx
         .headers
@@ -341,7 +367,8 @@ fn execute_php_cgi(
         .env("SERVER_PROTOCOL", "HTTP/1.1")
         .env("REQUEST_METHOD", ctx.method.as_str())
         .env("SCRIPT_FILENAME", &script_str)
-        .env("SCRIPT_NAME", ctx.uri.path())
+        .env("SCRIPT_NAME", &script_name)
+        .env("PHP_SELF", &script_name)
         .env("REQUEST_URI", ctx.uri.to_string())
         .env("QUERY_STRING", query)
         .env("CONTENT_TYPE", content_type)
